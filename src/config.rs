@@ -84,26 +84,6 @@ pub fn default_path() -> Option<PathBuf> {
     base.map(|dir| dir.join("OpenClam").join("config.toml"))
 }
 
-/// 설정 파일을 텍스트 편집기로 연다. 파일이 없으면 현재 설정으로 먼저 만든다.
-pub fn open_config_file(path: &Path, current: &AppConfig) -> Result<(), String> {
-    if !path.exists() {
-        current.save(path)?;
-    }
-    #[cfg(target_os = "windows")]
-    let mut editor = std::process::Command::new("notepad.exe");
-    #[cfg(target_os = "macos")]
-    let mut editor = {
-        let mut command = std::process::Command::new("open");
-        command.args(["-t"]);
-        command
-    };
-    editor
-        .arg(path)
-        .spawn()
-        .map(drop)
-        .map_err(|e| format!("설정 파일 열기 실패({}): {e}", path.display()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

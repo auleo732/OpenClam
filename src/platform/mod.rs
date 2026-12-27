@@ -59,6 +59,13 @@ pub trait PlatformController {
     fn set_local_input_locked(&self, locked: bool) -> Result<(), String>;
     /// 입력 잠금 중에도 통과시켜야 하는 비상 복구 단축키(`MOD_*` 조합, Windows VK).
     fn configure_emergency_hotkey(&self, _modifiers: u32, _vk: u32) {}
+    /// 입력 창을 띄워 새 단축키를 받는다. 창이 닫힐 때까지 반환하지 않으며, 취소하면 `None`.
+    fn capture_hotkey(
+        &self,
+        title: &str,
+        current_spec: &str,
+        forbidden_spec: &str,
+    ) -> Result<Option<String>, String>;
     /// 시작할 때 사용자에게 보여 줄 권한 안내. 없으면 `None`.
     fn permission_notice(&self) -> Option<String> {
         None

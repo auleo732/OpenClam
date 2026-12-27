@@ -192,6 +192,15 @@ impl PlatformController for MacosController {
         Ok(())
     }
 
+    fn capture_hotkey(
+        &self,
+        _title: &str,
+        _current_spec: &str,
+        _forbidden_spec: &str,
+    ) -> Result<Option<String>, String> {
+        Err("macOS 키 입력 설정 창은 아직 지원하지 않습니다.".into())
+    }
+
     fn permission_notice(&self) -> Option<String> {
         (unsafe { AXIsProcessTrusted() } == 0).then(|| {
             "macOS 손쉬운 사용 권한이 필요합니다: 시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용에서 OpenClam을 허용해 주세요."

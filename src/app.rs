@@ -40,13 +40,10 @@ pub enum Command {
     ToggleDisplay,
     ToggleKeepAwake,
     EmergencyRestore,
-    SelectHotkeyPreset {
-        toggle: &'static str,
-        restore: &'static str,
-    },
+    CaptureToggleHotkey,
+    CaptureRestoreHotkey,
+    ResetHotkeys,
     SetGracePeriod(u64),
-    OpenConfigFile,
-    ReloadConfig,
     Quit,
 }
 
@@ -149,7 +146,17 @@ impl App {
         self.platform.configure_emergency_hotkey(modifiers, vk);
     }
 
-    /// 저장된 설정을 적용한다(시작 시, 다시 불러오기).
+    /// 새 단축키를 입력받는다. 취소하면 `None`.
+    pub fn capture_hotkey(
+        &self,
+        title: &str,
+        current: &str,
+        forbidden: &str,
+    ) -> Result<Option<String>, String> {
+        self.platform.capture_hotkey(title, current, forbidden)
+    }
+
+    /// 저장된 설정을 적용한다.
     pub fn apply_config(&mut self, config: &AppConfig) -> Result<(), String> {
         self.set_auto_detect(config.auto_detect);
         self.set_grace_period(config.grace_period_secs);
@@ -592,6 +599,15 @@ mod tests {
         }
         fn set_local_input_locked(&self, locked: bool) -> Result<(), String> {
             self.call(if locked { "lock" } else { "unlock" })
+        }
+        fn capture_hotkey(
+            &self,
+            _title: &str,
+            _current_spec: &str,
+            _forbidden_spec: &str,
+        ) -> Result<Option<String>, String> {
+            self.call("capture")?;
+            Ok(None)
         }
     }
 

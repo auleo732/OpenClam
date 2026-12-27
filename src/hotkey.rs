@@ -9,46 +9,6 @@ use crate::{
     platform::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN},
 };
 
-/// 트레이 메뉴에서 고를 수 있는 (화면 토글, 비상 복구) 조합.
-pub struct HotkeyPreset {
-    pub label: &'static str,
-    pub toggle: &'static str,
-    pub restore: &'static str,
-}
-
-pub const HOTKEY_PRESETS: [HotkeyPreset; 4] = [
-    HotkeyPreset {
-        label: "왼손 기본 (Ctrl+Alt+Q / W)",
-        toggle: DEFAULT_TOGGLE_HOTKEY,
-        restore: DEFAULT_RESTORE_HOTKEY,
-    },
-    HotkeyPreset {
-        label: "왼손 숫자 (Ctrl+Alt+1 / 2)",
-        toggle: "Ctrl+Alt+1",
-        restore: "Ctrl+Alt+2",
-    },
-    HotkeyPreset {
-        label: "간편 2키 (Alt+Q / W)",
-        toggle: "Alt+Q",
-        restore: "Alt+W",
-    },
-    HotkeyPreset {
-        label: "확장 4키 (Ctrl+Alt+Shift+D / R)",
-        toggle: "Ctrl+Alt+Shift+D",
-        restore: "Ctrl+Alt+Shift+R",
-    },
-];
-
-impl HotkeyPreset {
-    /// 적용 중인 두 단축키가 이 조합과 같은지. 표기 차이는 무시한다.
-    pub fn matches(&self, toggle: Option<&str>, restore: Option<&str>) -> bool {
-        let same = |spec: Option<&str>, expected: &str| {
-            spec.is_some_and(|spec| parse_hotkey(spec) == parse_hotkey(expected))
-        };
-        same(toggle, self.toggle) && same(restore, self.restore)
-    }
-}
-
 pub struct Hotkeys {
     // Drop되면 단축키가 해제되므로 보관
     manager: Option<GlobalHotKeyManager>,
@@ -117,6 +77,54 @@ pub fn parse_hotkey(spec: &str) -> Result<HotKey, String> {
         return Err(format!("조합키(Ctrl, Alt 등)가 필요합니다: \"{spec}\""));
     }
     Ok(HotKey::new(Some(modifiers), key))
+}
+
+/// 단축키 녹화에서 받는 Windows VK의 키 이름.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn win_vk_to_key_name(vk: u32) -> Option<&'static str> {
+    const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const DIGITS: &str = "0123456789";
+    const FUNCTIONS: [&str; 12] = [
+        "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+    ];
+    let one = |names: &'static str, index: u32| {
+        let index = index as usize;
+        &names[index..=index]
+    };
+    match vk {
+        0x41..=0x5A => Some(one(LETTERS, vk - 0x41)),
+        0x30..=0x39 => Some(one(DIGITS, vk - 0x30)),
+        0x70..=0x7B => Some(FUNCTIONS[(vk - 0x70) as usize]),
+        0x20 => Some("Space"),
+        0x09 => Some("Tab"),
+        0xC0 => Some("~"),
+        _ => None,
+    }
+}
+
+/// 눌린 조합키와 키 이름을 `"Ctrl+Alt+Q"` 형식으로 만든다.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn format_hotkey_spec(
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    win: bool,
+    key_name: &str,
+) -> Result<String, String> {
+    let mut parts: Vec<&str> = [(ctrl, "Ctrl"), (alt, "Alt"), (shift, "Shift"), (win, "Win")]
+        .into_iter()
+        .filter_map(|(held, name)| held.then_some(name))
+        .collect();
+    parts.push(key_name);
+    let spec = parts.join("+");
+    parse_hotkey(&spec)?;
+    Ok(spec)
+}
+
+/// 표기가 달라도 같은 단축키인지. 해석할 수 없으면 `false`.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn same_hotkey(a: &str, b: &str) -> bool {
+    matches!((parse_hotkey(a), parse_hotkey(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 /// `name`은 대문자여야 한다.
@@ -221,12 +229,6 @@ impl Hotkeys {
         }
     }
 
-    /// 기존 단축키를 모두 해제한 뒤 새로 등록한다.
-    pub fn reload(&mut self, toggle_spec: &str, restore_spec: &str) {
-        self.release();
-        *self = Self::register(toggle_spec, restore_spec);
-    }
-
     /// macOS는 관리자를 Drop해도 단축키가 남으므로 직접 해제한다.
     fn release(&mut self) {
         if let Some(manager) = self.manager.take() {
@@ -251,6 +253,11 @@ impl Hotkeys {
     /// 등록에 성공한 비상 복구 단축키의 표시 문자열.
     pub fn restore_label(&self) -> Option<&str> {
         self.restore_label.as_deref()
+    }
+
+    /// 화면 토글 단축키를 쓸 수 있는지.
+    pub fn can_toggle(&self) -> bool {
+        self.toggle_label.is_some()
     }
 
     /// 비상 복구 단축키를 쓸 수 있는지.
@@ -314,30 +321,6 @@ mod tests {
     }
 
     #[test]
-    fn presets_are_valid_and_distinct() {
-        for (index, preset) in HOTKEY_PRESETS.iter().enumerate() {
-            let toggle = parse_hotkey(preset.toggle).unwrap();
-            let restore = parse_hotkey(preset.restore).unwrap();
-            assert_ne!(toggle, restore, "{}", preset.label);
-            assert!(to_win_vk(&restore).is_some(), "{}", preset.label);
-
-            let matched: Vec<usize> = (0..HOTKEY_PRESETS.len())
-                .filter(|&i| HOTKEY_PRESETS[i].matches(Some(preset.toggle), Some(preset.restore)))
-                .collect();
-            assert_eq!(matched, [index]);
-        }
-    }
-
-    #[test]
-    fn preset_matching_ignores_notation_and_requires_both() {
-        let preset = &HOTKEY_PRESETS[0];
-        assert!(preset.matches(Some("control+option+q"), Some("Alt+Ctrl+W")));
-        assert!(!preset.matches(Some("Ctrl+Alt+Q"), Some("Ctrl+Alt+2")));
-        assert!(!preset.matches(None, Some("Ctrl+Alt+W")));
-        assert!(!preset.matches(Some("Ctrl+Alt+Q"), None));
-    }
-
-    #[test]
     fn parses_valid_specs() {
         let ctrl_alt = Modifiers::CONTROL | Modifiers::ALT;
         for (spec, modifiers, code) in [
@@ -390,6 +373,48 @@ mod tests {
         assert_eq!(map("Win+Shift+1"), Some((MOD_WIN | MOD_SHIFT, 0x31)));
         assert_eq!(map("Alt+F12"), Some((MOD_ALT, 0x7B)));
         assert_eq!(map("Ctrl+~"), Some((MOD_CONTROL, 0xC0)));
+    }
+
+    #[test]
+    fn names_supported_windows_keys() {
+        for (vk, name) in [
+            (0x41, "A"),
+            (0x5A, "Z"),
+            (0x30, "0"),
+            (0x39, "9"),
+            (0x70, "F1"),
+            (0x7B, "F12"),
+            (0x20, "Space"),
+            (0x09, "Tab"),
+            (0xC0, "~"),
+        ] {
+            assert_eq!(win_vk_to_key_name(vk), Some(name));
+            assert!(parse_hotkey(&format!("Ctrl+{name}")).is_ok(), "{name}");
+        }
+        for vk in [0x1B, 0x10, 0x7C, 0x0D] {
+            assert_eq!(win_vk_to_key_name(vk), None);
+        }
+    }
+
+    #[test]
+    fn formats_specs_in_fixed_order() {
+        assert_eq!(
+            format_hotkey_spec(true, true, true, true, "Q"),
+            Ok("Ctrl+Alt+Shift+Win+Q".to_string())
+        );
+        assert_eq!(
+            format_hotkey_spec(false, true, false, false, "F2"),
+            Ok("Alt+F2".to_string())
+        );
+        assert!(format_hotkey_spec(false, false, false, false, "Q").is_err());
+        assert!(format_hotkey_spec(true, false, false, false, "Enter").is_err());
+    }
+
+    #[test]
+    fn compares_hotkeys_ignoring_notation() {
+        assert!(same_hotkey("Ctrl+Alt+Q", "option+control+q"));
+        assert!(!same_hotkey("Ctrl+Alt+Q", "Ctrl+Alt+W"));
+        assert!(!same_hotkey("bad", "bad"));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     io,
     mem::{size_of, zeroed},
     ptr::{null, null_mut},
@@ -23,33 +23,40 @@ use windows_sys::{
             BOOL, ERROR_CLASS_ALREADY_EXISTS, HWND, LPARAM, LRESULT, RECT, TRUE, WPARAM,
         },
         Graphics::Gdi::{
-            EnumDisplayMonitors, GetMonitorInfoW, GetStockObject, BLACK_BRUSH, HDC, HMONITOR,
-            MONITORINFO, MONITORINFOEXW,
+            BeginPaint, DrawTextW, EndPaint, EnumDisplayMonitors, FillRect, GetMonitorInfoW,
+            GetStockObject, InvalidateRect, SelectObject, SetBkMode, SetTextColor, BLACK_BRUSH,
+            DEFAULT_GUI_FONT, DT_CENTER, DT_NOPREFIX, DT_WORDBREAK, HDC, HMONITOR, MONITORINFO,
+            MONITORINFOEXW, PAINTSTRUCT, TRANSPARENT, WHITE_BRUSH,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
             Input::KeyboardAndMouse::{
-                mouse_event, GetAsyncKeyState, MOUSEEVENTF_MOVE, VIRTUAL_KEY, VK_CONTROL,
-                VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU,
-                VK_RSHIFT, VK_RWIN, VK_SHIFT,
+                mouse_event, GetAsyncKeyState, GetKeyState, SetFocus, MOUSEEVENTF_MOVE,
+                VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
+                VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
             },
             WindowsAndMessaging::{
                 CallNextHookEx, ClipCursor, CreateWindowExW, DefWindowProcW, DestroyWindow,
-                GetSystemMetrics, PostMessageW, RegisterClassW, SetLayeredWindowAttributes,
-                SetWindowDisplayAffinity, SetWindowPos, SetWindowsHookExW, UnhookWindowsHookEx,
-                HC_ACTION, HHOOK, HWND_BROADCAST, HWND_TOPMOST, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
-                LLKHF_UP, LLMHF_INJECTED, LWA_ALPHA, MONITORINFOF_PRIMARY, MSLLHOOKSTRUCT,
-                SC_MONITORPOWER, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-                SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, WDA_EXCLUDEFROMCAPTURE,
-                WH_KEYBOARD_LL, WH_MOUSE_LL, WM_SYSCOMMAND, WNDCLASSW, WS_EX_LAYERED,
-                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+                DispatchMessageW, GetClientRect, GetMessageW, GetSystemMetrics, LoadCursorW,
+                PostMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow,
+                SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowPos,
+                SetWindowsHookExW, ShowWindow, TranslateMessage, UnhookWindowsHookEx, HC_ACTION,
+                HHOOK, HWND_BROADCAST, HWND_TOPMOST, IDC_ARROW, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
+                LLKHF_UP, LLMHF_INJECTED, LWA_ALPHA, MONITORINFOF_PRIMARY, MSG, MSLLHOOKSTRUCT,
+                SC_KEYMENU, SC_MONITORPOWER, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
+                SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE,
+                SWP_SHOWWINDOW, SW_SHOW, WDA_EXCLUDEFROMCAPTURE, WH_KEYBOARD_LL, WH_MOUSE_LL,
+                WM_CLOSE, WM_KEYDOWN, WM_PAINT, WM_SYSCOMMAND, WM_SYSKEYDOWN, WNDCLASSW,
+                WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+                WS_EX_TRANSPARENT, WS_OVERLAPPED, WS_POPUP, WS_SYSMENU,
             },
         },
     },
 };
 
 use super::{MonitorInfo, PlatformController, Rect, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
+use crate::hotkey::{format_hotkey_spec, same_hotkey, win_vk_to_key_name};
 
 // 훅 콜백에는 사용자 데이터를 넘길 수 없어 전역에 보관한다.
 static EMERGENCY_VK: AtomicU32 = AtomicU32::new(0);
@@ -200,8 +207,201 @@ impl PlatformController for WindowsController {
         EMERGENCY_VK.store(vk, Ordering::Relaxed);
     }
 
+    fn capture_hotkey(
+        &self,
+        title: &str,
+        current_spec: &str,
+        forbidden_spec: &str,
+    ) -> Result<Option<String>, String> {
+        run_capture_window(title, current_spec, forbidden_spec)
+    }
+
     fn permission_notice(&self) -> Option<String> {
         Some("참고: 관리자 권한 창 위에서는 단축키/마우스 가두기가 제한될 수 있습니다.".into())
+    }
+}
+
+const CAPTURE_CLASS: PCWSTR = w!("OpenClamHotkeyCapture");
+const CAPTURE_WIDTH: i32 = 440;
+const CAPTURE_HEIGHT: i32 = 170;
+
+/// 단축키 입력 창의 안내 문구와 닫기 요청. 창 프로시저와 메시지 루프가 공유한다.
+#[derive(Default)]
+struct CaptureState {
+    lines: [String; 3],
+    closed: bool,
+}
+
+thread_local! {
+    static CAPTURE: RefCell<CaptureState> = RefCell::default();
+}
+
+fn run_capture_window(
+    title: &str,
+    current_spec: &str,
+    forbidden_spec: &str,
+) -> Result<Option<String>, String> {
+    CAPTURE.set(CaptureState {
+        lines: [
+            format!("\"{title}\"에 사용할 키 조합을 누르세요."),
+            format!("현재: {current_spec}   |   취소: Esc"),
+            "Ctrl, Alt, Shift, Win 중 하나 이상과 함께 키를 누르세요.".to_string(),
+        ],
+        closed: false,
+    });
+    let window = create_capture_window()?;
+    let result = capture_loop(window, forbidden_spec);
+    unsafe { DestroyWindow(window) };
+    result
+}
+
+fn create_capture_window() -> Result<HWND, String> {
+    unsafe {
+        let instance = GetModuleHandleW(null());
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(capture_proc),
+            hInstance: instance,
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            lpszClassName: CAPTURE_CLASS,
+            ..zeroed()
+        };
+        if RegisterClassW(&class) == 0
+            && io::Error::last_os_error().raw_os_error() != Some(ERROR_CLASS_ALREADY_EXISTS as i32)
+        {
+            return Err(last_error("단축키 설정 창 등록 실패"));
+        }
+        let window = CreateWindowExW(
+            WS_EX_TOPMOST,
+            CAPTURE_CLASS,
+            w!("OpenClam - 단축키 설정"),
+            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+            (GetSystemMetrics(SM_CXSCREEN) - CAPTURE_WIDTH) / 2,
+            (GetSystemMetrics(SM_CYSCREEN) - CAPTURE_HEIGHT) / 2,
+            CAPTURE_WIDTH,
+            CAPTURE_HEIGHT,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        if window.is_null() {
+            return Err(last_error("단축키 설정 창 생성 실패"));
+        }
+        ShowWindow(window, SW_SHOW);
+        SetForegroundWindow(window);
+        SetFocus(window);
+        Ok(window)
+    }
+}
+
+/// 유효한 단축키를 받거나 취소할 때까지 메시지를 처리한다.
+fn capture_loop(window: HWND, forbidden_spec: &str) -> Result<Option<String>, String> {
+    let mut message: MSG = unsafe { zeroed() };
+    loop {
+        match unsafe { GetMessageW(&mut message, null_mut(), 0, 0) } {
+            -1 => return Err(last_error("단축키 입력 대기 실패")),
+            0 => {
+                // 앱 종료 요청은 바깥 루프에 다시 전달한다.
+                unsafe { PostQuitMessage(message.wParam as i32) };
+                return Ok(None);
+            }
+            _ => {}
+        }
+
+        let is_key_down = matches!(message.message, WM_KEYDOWN | WM_SYSKEYDOWN);
+        if message.hwnd == window && is_key_down {
+            let vk = message.wParam as u32;
+            if is_modifier(vk) {
+                continue;
+            }
+            let down = |key: VIRTUAL_KEY| unsafe { GetKeyState(i32::from(key)) } < 0;
+            let ctrl = down(VK_CONTROL);
+            let alt = down(VK_MENU);
+            let shift = down(VK_SHIFT);
+            let win = down(VK_LWIN) || down(VK_RWIN);
+            if vk == u32::from(VK_ESCAPE) && !(ctrl || alt || shift || win) {
+                return Ok(None);
+            }
+            let spec = win_vk_to_key_name(vk)
+                .and_then(|key| format_hotkey_spec(ctrl, alt, shift, win, key).ok());
+            let status = match spec {
+                Some(spec) if !same_hotkey(&spec, forbidden_spec) => return Ok(Some(spec)),
+                Some(_) => "이미 다른 기능에 사용 중인 단축키입니다.",
+                None if win_vk_to_key_name(vk).is_some() => {
+                    "Ctrl, Alt, Shift, Win 중 하나 이상을 함께 눌러 주세요."
+                }
+                None => "지원하지 않는 키입니다. 영문, 숫자, F1~F12, Space, Tab, ~ 를 사용하세요.",
+            };
+            CAPTURE.with_borrow_mut(|state| state.lines[2] = status.to_string());
+            unsafe { InvalidateRect(window, null(), TRUE) };
+            continue;
+        }
+
+        unsafe {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        if CAPTURE.with_borrow(|state| state.closed) {
+            return Ok(None);
+        }
+    }
+}
+
+unsafe extern "system" fn capture_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match message {
+        WM_PAINT => {
+            paint_capture_window(window);
+            0
+        }
+        // 창은 메시지 루프를 빠져나간 뒤 없앤다.
+        WM_CLOSE => {
+            CAPTURE.with_borrow_mut(|state| state.closed = true);
+            0
+        }
+        // Alt만 눌렀다 떼면 시스템 메뉴가 키 입력을 가로채는 것을 방지.
+        WM_SYSCOMMAND if wparam & 0xFFF0 == SC_KEYMENU as WPARAM => 0,
+        _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+    }
+}
+
+fn paint_capture_window(window: HWND) {
+    unsafe {
+        let mut paint: PAINTSTRUCT = zeroed();
+        let hdc = BeginPaint(window, &mut paint);
+        if hdc.is_null() {
+            return;
+        }
+        let mut client: RECT = zeroed();
+        GetClientRect(window, &mut client);
+        FillRect(hdc, &client, GetStockObject(WHITE_BRUSH));
+        let previous_font = SelectObject(hdc, GetStockObject(DEFAULT_GUI_FONT));
+        SetBkMode(hdc, TRANSPARENT as _);
+        SetTextColor(hdc, 0);
+        CAPTURE.with_borrow(|state| {
+            for (line, top) in state.lines.iter().zip([18, 48, 82]) {
+                let text: Vec<u16> = line.encode_utf16().collect();
+                let mut area = RECT {
+                    left: 12,
+                    top,
+                    right: client.right - 12,
+                    bottom: client.bottom,
+                };
+                DrawTextW(
+                    hdc,
+                    text.as_ptr(),
+                    text.len() as i32,
+                    &mut area,
+                    DT_CENTER | DT_WORDBREAK | DT_NOPREFIX,
+                );
+            }
+        });
+        SelectObject(hdc, previous_font);
+        EndPaint(window, &paint);
     }
 }
 

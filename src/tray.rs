@@ -6,10 +6,12 @@ use tray_icon::{
 use crate::{
     app::{AppMode, AppState, Command},
     config::{MAX_GRACE_SECS, MIN_GRACE_SECS},
-    hotkey::HOTKEY_PRESETS,
 };
 
 const ICON_SIZE: u32 = 32;
+const DISPLAY_LABEL: &str = "화면 끄기 / 켜기";
+const CAPTURE_TOGGLE_LABEL: &str = "화면 끄기/켜기 키 변경...";
+const CAPTURE_RESTORE_LABEL: &str = "비상 복구 키 변경...";
 
 pub struct Tray {
     // Drop되면 아이콘이 사라지므로 보관
@@ -19,10 +21,9 @@ pub struct Tray {
     auto_detect: CheckMenuItem,
     display: MenuItem,
     keepawake: CheckMenuItem,
-    /// `HOTKEY_PRESETS`와 같은 순서.
-    presets: Vec<CheckMenuItem>,
-    open_config: MenuItem,
-    reload_config: MenuItem,
+    capture_toggle: MenuItem,
+    capture_restore: MenuItem,
+    reset_hotkeys: MenuItem,
     grace: Vec<(u64, CheckMenuItem)>,
     quit: MenuItem,
 }
@@ -42,21 +43,15 @@ impl Tray {
         ]
         .map(|(mode, label)| (mode, CheckMenuItem::new(label, true, false, None)));
         let auto_detect = CheckMenuItem::new("자동 감지 (모니터/RustDesk)", true, true, None);
-        let display = MenuItem::new(display_label(toggle_hotkey), true, None);
+        let display = MenuItem::new(with_key(DISPLAY_LABEL, toggle_hotkey), true, None);
         let keepawake = CheckMenuItem::new("절전 방지 (Keep Awake)", true, false, None);
         let quit = MenuItem::new("종료 (Quit)", true, None);
 
-        let presets: Vec<_> = HOTKEY_PRESETS
-            .iter()
-            .map(|preset| CheckMenuItem::new(preset.label, true, false, None))
-            .collect();
-        let open_label = if cfg!(target_os = "macos") {
-            "설정 파일 열기 (텍스트 편집기)"
-        } else {
-            "설정 파일 열기 (메모장)"
-        };
-        let open_config = MenuItem::new(open_label, true, None);
-        let reload_config = MenuItem::new("설정 다시 불러오기", true, None);
+        let capture_toggle =
+            MenuItem::new(with_key(CAPTURE_TOGGLE_LABEL, toggle_hotkey), true, None);
+        let capture_restore =
+            MenuItem::new(with_key(CAPTURE_RESTORE_LABEL, restore_hotkey), true, None);
+        let reset_hotkeys = MenuItem::new("기본값으로 초기화 (Ctrl+Alt+Q / W)", true, None);
         let grace: Vec<_> = (MIN_GRACE_SECS..=MAX_GRACE_SECS)
             .map(|secs| {
                 let item = CheckMenuItem::new(format!("{secs}초"), true, false, None);
@@ -66,14 +61,12 @@ impl Tray {
 
         let submenu_error = |e: tray_icon::menu::Error| format!("설정 메뉴 생성 실패: {e}");
         let hotkey_menu = Submenu::new("단축키 설정", true);
-        for item in &presets {
-            hotkey_menu.append(item).map_err(submenu_error)?;
-        }
         hotkey_menu
             .append_items(&[
+                &capture_toggle,
+                &capture_restore,
                 &PredefinedMenuItem::separator(),
-                &open_config,
-                &reload_config,
+                &reset_hotkeys,
             ])
             .map_err(submenu_error)?;
         let grace_menu = Submenu::new("자동 복구 시간", true);
@@ -120,9 +113,9 @@ impl Tray {
             auto_detect,
             display,
             keepawake,
-            presets,
-            open_config,
-            reload_config,
+            capture_toggle,
+            capture_restore,
+            reset_hotkeys,
             grace,
             quit,
         };
@@ -140,24 +133,16 @@ impl Tray {
                 return Some(Command::ToggleDisplay);
             } else if event.id == *self.keepawake.id() {
                 return Some(Command::ToggleKeepAwake);
-            } else if let Some((_, preset)) = self
-                .presets
-                .iter()
-                .zip(&HOTKEY_PRESETS)
-                .find(|(item, _)| event.id == *item.id())
-            {
-                return Some(Command::SelectHotkeyPreset {
-                    toggle: preset.toggle,
-                    restore: preset.restore,
-                });
+            } else if event.id == *self.capture_toggle.id() {
+                return Some(Command::CaptureToggleHotkey);
+            } else if event.id == *self.capture_restore.id() {
+                return Some(Command::CaptureRestoreHotkey);
+            } else if event.id == *self.reset_hotkeys.id() {
+                return Some(Command::ResetHotkeys);
             } else if let Some((secs, _)) =
                 self.grace.iter().find(|(_, item)| event.id == *item.id())
             {
                 return Some(Command::SetGracePeriod(*secs));
-            } else if event.id == *self.open_config.id() {
-                return Some(Command::OpenConfigFile);
-            } else if event.id == *self.reload_config.id() {
-                return Some(Command::ReloadConfig);
             } else if event.id == *self.quit.id() {
                 return Some(Command::Quit);
             }
@@ -187,12 +172,15 @@ impl Tray {
         self.auto_detect.set_checked(state.is_auto_detect);
         self.keepawake.set_checked(state.is_keepawake_enabled);
         self.keepawake.set_enabled(!state.mode.forces_keepawake());
-        let label = display_label(toggle_hotkey);
-        if self.display.text() != label {
-            self.display.set_text(label);
-        }
-        for (item, preset) in self.presets.iter().zip(&HOTKEY_PRESETS) {
-            item.set_checked(preset.matches(toggle_hotkey, restore_hotkey));
+        for (item, base, hotkey) in [
+            (&self.display, DISPLAY_LABEL, toggle_hotkey),
+            (&self.capture_toggle, CAPTURE_TOGGLE_LABEL, toggle_hotkey),
+            (&self.capture_restore, CAPTURE_RESTORE_LABEL, restore_hotkey),
+        ] {
+            let label = with_key(base, hotkey);
+            if item.text() != label {
+                item.set_text(label);
+            }
         }
         for (secs, item) in &self.grace {
             item.set_checked(state.grace_period_secs == *secs);
@@ -200,10 +188,11 @@ impl Tray {
     }
 }
 
-fn display_label(toggle_hotkey: Option<&str>) -> String {
-    match toggle_hotkey {
-        Some(hotkey) => format!("화면 끄기 / 켜기 ({hotkey})"),
-        None => "화면 끄기 / 켜기".to_string(),
+/// 등록된 단축키가 있으면 이름 뒤에 붙인다.
+fn with_key(base: &str, hotkey: Option<&str>) -> String {
+    match hotkey {
+        Some(hotkey) => format!("{base} ({hotkey})"),
+        None => base.to_string(),
     }
 }
 
@@ -235,9 +224,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn display_label_shows_current_hotkey() {
-        assert_eq!(display_label(Some("Alt+Q")), "화면 끄기 / 켜기 (Alt+Q)");
-        assert_eq!(display_label(None), "화면 끄기 / 켜기");
+    fn menu_label_shows_current_hotkey() {
+        assert_eq!(
+            with_key(DISPLAY_LABEL, Some("Alt+Q")),
+            "화면 끄기 / 켜기 (Alt+Q)"
+        );
+        assert_eq!(with_key(DISPLAY_LABEL, None), "화면 끄기 / 켜기");
     }
 
     #[test]
