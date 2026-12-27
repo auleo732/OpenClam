@@ -125,6 +125,10 @@ impl PlatformController for WindowsController {
     fn set_privacy_curtain(&self, enabled: bool) -> Result<(), String> {
         self.curtain.set(enabled.then(virtual_screen))
     }
+
+    fn permission_notice(&self) -> Option<String> {
+        Some("참고: 관리자 권한 창 위에서는 단축키/마우스 가두기가 제한될 수 있습니다.".into())
+    }
 }
 
 /// 클릭이 통과하는 최상위 검은 창. 원격 조작이 막히지 않도록 입력은 받지 않는다.

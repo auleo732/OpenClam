@@ -7,6 +7,8 @@ description = "덮개를 연 채 액정만 끄고 쓰는 초경량 트레이 앱
 [dependencies]
 global-hotkey = "0.7"
 keepawake = "0.5"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
 # 0.34 이상은 windows-gnu 툴체인에서 별도 dlltool 설치가 필요할 수 있어 0.33 유지
 sysinfo = { version = "0.33.1", default-features = false, features = ["component", "system"] }
 # muda는 버전 불일치를 막기 위해 tray_icon::menu 재노출을 사용

@@ -19,7 +19,7 @@ pub struct Tray {
 }
 
 impl Tray {
-    pub fn new(state: AppState) -> Result<Self, String> {
+    pub fn new(state: AppState, notice: Option<&str>) -> Result<Self, String> {
         let status = MenuItem::new(state.status_text(), false, None);
         let modes = [
             (AppMode::MonitorMode, "모니터 모드 (외부 모니터)"),
@@ -47,6 +47,10 @@ impl Tray {
             &quit,
         ])
         .map_err(|e| format!("트레이 메뉴 생성 실패: {e}"))?;
+        if let Some(notice) = notice {
+            menu.insert(&MenuItem::new(notice, false, None), 1)
+                .map_err(|e| format!("권한 안내 표시 실패: {e}"))?;
+        }
 
         let image = Icon::from_rgba(icon_rgba(), ICON_SIZE, ICON_SIZE)
             .map_err(|e| format!("아이콘 생성 실패: {e}"))?;

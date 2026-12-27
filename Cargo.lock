@@ -1567,7 +1567,9 @@ version = "0.1.0"
 dependencies = [
  "global-hotkey",
  "keepawake",
+ "serde",
  "sysinfo",
+ "toml 0.8.2",
  "tray-icon",
  "windows-sys 0.59.0",
 ]

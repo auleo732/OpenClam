@@ -49,6 +49,10 @@ pub trait PlatformController {
     fn cover_screen(&self, rect: Option<Rect>) -> Result<(), String>;
     /// 물리 화면 전체를 가리되 원격 캡처에는 보이지 않는 커튼.
     fn set_privacy_curtain(&self, enabled: bool) -> Result<(), String>;
+    /// 시작할 때 사용자에게 보여 줄 권한 안내. 없으면 `None`.
+    fn permission_notice(&self) -> Option<String> {
+        None
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -58,7 +62,7 @@ pub fn create_controller() -> Box<dyn PlatformController> {
 
 #[cfg(target_os = "macos")]
 pub fn create_controller() -> Box<dyn PlatformController> {
-    Box::new(macos::MacosController)
+    Box::new(macos::MacosController::default())
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]

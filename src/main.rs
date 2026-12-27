@@ -2,13 +2,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod config;
 mod hotkey;
 mod monitor;
 mod platform;
 mod power;
 mod tray;
 
+use std::path::PathBuf;
+
 use app::{App, Command};
+use config::AppConfig;
 use hotkey::Hotkeys;
 use monitor::SystemMonitor;
 use tray::Tray;
@@ -20,20 +24,54 @@ fn main() {
     }
 }
 
+/// 사용자 설정과 저장 위치.
+struct Settings {
+    config: AppConfig,
+    path: Option<PathBuf>,
+}
+
+impl Settings {
+    fn load() -> Self {
+        let path = config::default_path();
+        if path.is_none() {
+            eprintln!("[경고] 설정 경로를 찾지 못해 설정이 저장되지 않습니다.");
+        }
+        let config = path
+            .as_deref()
+            .map(AppConfig::load_or_default)
+            .unwrap_or_default();
+        Self { config, path }
+    }
+
+    fn save(&self) -> Result<(), String> {
+        match &self.path {
+            Some(path) => self.config.save(path),
+            None => Ok(()),
+        }
+    }
+}
+
 fn run() -> Result<(), String> {
-    let mut app = App::new(
-        platform::create_controller(),
-        Box::new(power::PowerManager::default()),
-    );
+    init_platform()?;
+    let platform = platform::create_controller();
+    let notice = platform.permission_notice();
+    if let Some(notice) = &notice {
+        eprintln!("[안내] {notice}");
+    }
+    let mut settings = Settings::load();
+    let mut app = App::new(platform, Box::new(power::PowerManager::default()));
+    if let Err(e) = app.apply_config(&settings.config) {
+        eprintln!("[경고] {e}");
+    }
     let hotkeys = Hotkeys::register();
     if !hotkeys.can_restore() {
         eprintln!("[경고] 비상 복구 단축키를 쓸 수 없어 자동 감지를 끄고 시작합니다.");
-        app.toggle_auto_detect();
+        app.disable_auto_detect();
     }
-    let tray = Tray::new(app.state())?;
+    let tray = Tray::new(app.state(), notice.as_deref())?;
     let monitor = SystemMonitor::start()?;
     run_event_loop(|is_tick| {
-        if !process_events(&mut app, &tray, &hotkeys) {
+        if !process_events(&mut app, &tray, &hotkeys, &mut settings) {
             return false;
         }
         if is_tick {
@@ -48,16 +86,25 @@ fn run() -> Result<(), String> {
 }
 
 /// 대기 중인 이벤트를 모두 처리하고, 계속 실행할지 여부를 반환한다.
-fn process_events(app: &mut App, tray: &Tray, hotkeys: &Hotkeys) -> bool {
+fn process_events(
+    app: &mut App,
+    tray: &Tray,
+    hotkeys: &Hotkeys,
+    settings: &mut Settings,
+) -> bool {
     while let Some(command) = hotkeys.poll().or_else(|| tray.poll()) {
         let result = match command {
             Command::SelectMode(mode) => app.select_mode(mode),
             Command::ToggleAutoDetect => {
                 app.toggle_auto_detect();
-                Ok(())
+                settings.config.auto_detect = app.state().is_auto_detect;
+                settings.save()
             }
             Command::ToggleDisplay => app.toggle_display(),
-            Command::ToggleKeepAwake => app.toggle_keepawake(),
+            Command::ToggleKeepAwake => app.toggle_keepawake().and_then(|()| {
+                settings.config.start_keepawake = app.state().is_keepawake_enabled;
+                settings.save()
+            }),
             Command::EmergencyRestore => app.emergency_restore(),
             Command::Quit => return false,
         };
@@ -67,6 +114,11 @@ fn process_events(app: &mut App, tray: &Tray, hotkeys: &Hotkeys) -> bool {
         tray.sync(app.state());
     }
     true
+}
+
+#[cfg(target_os = "windows")]
+fn init_platform() -> Result<(), String> {
+    Ok(())
 }
 
 /// `on_event`의 인자는 주기 점검(1초) 시점인지 여부다.
@@ -102,8 +154,135 @@ fn run_event_loop(mut on_event: impl FnMut(bool) -> bool) -> Result<(), String> 
     result
 }
 
-// Phase 3에서 NSApplication 이벤트 루프로 구현 예정.
+/// 트레이 아이콘을 만들기 전에 NSApplication이 준비되어야 한다.
 #[cfg(target_os = "macos")]
-fn run_event_loop(_on_event: impl FnMut(bool) -> bool) -> Result<(), String> {
-    Err("macOS 이벤트 루프는 Phase 3에서 구현 예정입니다.".into())
+fn init_platform() -> Result<(), String> {
+    cocoa::init()
+}
+
+/// 트레이 클릭과 단축키가 전달되도록 Cocoa 이벤트를 짧은 간격으로 꺼내 처리한다.
+#[cfg(target_os = "macos")]
+fn run_event_loop(mut on_event: impl FnMut(bool) -> bool) -> Result<(), String> {
+    use std::time::{Duration, Instant};
+
+    const TICK: Duration = Duration::from_secs(1);
+    const WAIT_SECS: f64 = 0.1;
+
+    let mut last_tick = Instant::now();
+    loop {
+        cocoa::pump(WAIT_SECS);
+        let is_tick = last_tick.elapsed() >= TICK;
+        if is_tick {
+            last_tick = Instant::now();
+        }
+        if !on_event(is_tick) {
+            return Ok(());
+        }
+    }
+}
+
+/// 추가 의존성 없이 Objective-C 런타임으로 최소한의 AppKit 호출만 한다.
+#[cfg(target_os = "macos")]
+mod cocoa {
+    use std::{
+        ffi::{c_char, c_void, CStr},
+        mem::transmute,
+    };
+
+    type Id = *mut c_void;
+    type Sel = *const c_void;
+
+    const ACTIVATION_POLICY_ACCESSORY: isize = 1;
+
+    #[link(name = "objc")]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> Id;
+        fn sel_registerName(name: *const c_char) -> Sel;
+        fn objc_msgSend();
+        fn objc_autoreleasePoolPush() -> *mut c_void;
+        fn objc_autoreleasePoolPop(pool: *mut c_void);
+    }
+
+    #[link(name = "AppKit", kind = "framework")]
+    extern "C" {}
+
+    #[link(name = "Foundation", kind = "framework")]
+    extern "C" {
+        static NSDefaultRunLoopMode: Id;
+    }
+
+    fn selector(name: &CStr) -> Sel {
+        unsafe { sel_registerName(name.as_ptr()) }
+    }
+
+    unsafe fn send(receiver: Id, name: &CStr) -> Id {
+        let call: unsafe extern "C" fn(Id, Sel) -> Id =
+            unsafe { transmute(objc_msgSend as unsafe extern "C" fn()) };
+        unsafe { call(receiver, selector(name)) }
+    }
+
+    fn application() -> Id {
+        unsafe {
+            send(
+                objc_getClass(c"NSApplication".as_ptr()),
+                c"sharedApplication",
+            )
+        }
+    }
+
+    /// Dock에 아이콘이 없는 메뉴 막대 앱으로 초기화한다.
+    pub fn init() -> Result<(), String> {
+        let app = application();
+        if app.is_null() {
+            return Err("macOS 앱 초기화에 실패했습니다.".into());
+        }
+        unsafe {
+            let set_policy: unsafe extern "C" fn(Id, Sel, isize) -> bool =
+                transmute(objc_msgSend as unsafe extern "C" fn());
+            set_policy(
+                app,
+                selector(c"setActivationPolicy:"),
+                ACTIVATION_POLICY_ACCESSORY,
+            );
+            send(app, c"finishLaunching");
+        }
+        Ok(())
+    }
+
+    /// 최대 `wait_secs`초 기다렸다가 쌓인 이벤트를 모두 처리한다.
+    pub fn pump(wait_secs: f64) {
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let app = application();
+            let date_after: unsafe extern "C" fn(Id, Sel, f64) -> Id =
+                transmute(objc_msgSend as unsafe extern "C" fn());
+            let next_event: unsafe extern "C" fn(Id, Sel, u64, Id, Id, bool) -> Id =
+                transmute(objc_msgSend as unsafe extern "C" fn());
+            let send_event: unsafe extern "C" fn(Id, Sel, Id) =
+                transmute(objc_msgSend as unsafe extern "C" fn());
+
+            let mut until = date_after(
+                objc_getClass(c"NSDate".as_ptr()),
+                selector(c"dateWithTimeIntervalSinceNow:"),
+                wait_secs,
+            );
+            loop {
+                let event = next_event(
+                    app,
+                    selector(c"nextEventMatchingMask:untilDate:inMode:dequeue:"),
+                    u64::MAX,
+                    until,
+                    NSDefaultRunLoopMode,
+                    true,
+                );
+                if event.is_null() {
+                    break;
+                }
+                send_event(app, selector(c"sendEvent:"), event);
+                // 남은 이벤트는 기다리지 않고 꺼낸다.
+                until = std::ptr::null_mut();
+            }
+            objc_autoreleasePoolPop(pool);
+        }
+    }
 }

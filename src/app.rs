@@ -1,13 +1,11 @@
 use std::time::{Duration, Instant};
 
 use crate::{
+    config::{AppConfig, MAX_GRACE_SECS, MIN_GRACE_SECS},
     monitor::{self, ScreenLayout, SystemSnapshot},
     platform::{MonitorInfo, PlatformController},
     power::PowerControl,
 };
-
-/// 외부 모니터 분리 후 화면을 강제 복구하기까지의 유예 시간.
-const RESTORE_GRACE: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AppMode {
@@ -99,6 +97,8 @@ pub struct App {
     user_keepawake: bool,
     /// 직전 점검 때의 외부 모니터 유무. 첫 점검 전에는 `None`.
     had_external: Option<bool>,
+    /// 외부 모니터 분리 후 화면을 강제 복구하기까지의 유예 시간.
+    restore_grace: Duration,
     restore_deadline: Option<Instant>,
     /// RustDesk 실행 한 번당 자동 진입도 한 번만 한다(비상 복구 직후 재진입 방지).
     remote_armed: bool,
@@ -116,11 +116,31 @@ impl App {
             power,
             user_keepawake: false,
             had_external: None,
+            restore_grace: Duration::from_secs(MIN_GRACE_SECS),
             restore_deadline: None,
             remote_armed: true,
             remote_seen: false,
             resume_mode: AppMode::Normal,
         }
+    }
+
+    /// 시작 시 저장된 설정을 적용한다.
+    pub fn apply_config(&mut self, config: &AppConfig) -> Result<(), String> {
+        self.state.is_auto_detect = config.auto_detect;
+        self.restore_grace = Duration::from_secs(
+            config
+                .grace_period_secs
+                .clamp(MIN_GRACE_SECS, MAX_GRACE_SECS),
+        );
+        if config.start_keepawake {
+            self.set_keepawake(true)?;
+            self.user_keepawake = true;
+        }
+        Ok(())
+    }
+
+    pub fn disable_auto_detect(&mut self) {
+        self.state.is_auto_detect = false;
     }
 
     pub fn state(&self) -> AppState {
@@ -240,7 +260,7 @@ impl App {
         if external || !(in_monitor_mode || self.state.is_display_off) {
             self.restore_deadline = None;
         } else if self.restore_deadline.is_none() && (in_monitor_mode || had_external) {
-            self.restore_deadline = Some(now + RESTORE_GRACE);
+            self.restore_deadline = Some(now + self.restore_grace);
         }
 
         let remaining = self
@@ -914,6 +934,28 @@ mod tests {
             drop(rig.app);
             assert_eq!(rig.platform.calls(), expected);
         }
+    }
+
+    #[test]
+    fn config_sets_initial_state_and_grace_period() {
+        let mut rig = Rig::new();
+        rig.app
+            .apply_config(&AppConfig {
+                auto_detect: false,
+                grace_period_secs: 99,
+                start_keepawake: true,
+            })
+            .unwrap();
+        let state = rig.app.state();
+        assert!(!state.is_auto_detect && state.is_keepawake_enabled);
+
+        rig.tick(0, true, false);
+        rig.app.select_mode(AppMode::MonitorMode).unwrap();
+        assert_eq!(rig.tick(1000, false, false).restore_in, Some(5));
+        assert_eq!(rig.tick(5000, false, false).mode, AppMode::MonitorMode);
+        let state = rig.tick(6000, false, false);
+        assert_eq!(state.mode, AppMode::Normal);
+        assert!(state.is_keepawake_enabled);
     }
 
     #[test]
