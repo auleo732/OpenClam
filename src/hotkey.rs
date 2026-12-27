@@ -10,6 +10,7 @@ pub struct Hotkeys {
     _manager: Option<GlobalHotKeyManager>,
     restore_id: u32,
     toggle_id: u32,
+    can_restore: bool,
 }
 
 impl Hotkeys {
@@ -19,11 +20,14 @@ impl Hotkeys {
         let restore = HotKey::new(Some(modifiers), Code::KeyR);
         let toggle = HotKey::new(Some(modifiers), Code::KeyD);
 
+        let mut can_restore = false;
         let manager = match GlobalHotKeyManager::new() {
             Ok(manager) => {
-                for (name, hotkey) in [("비상 복구(R)", restore), ("화면 토글(D)", toggle)] {
-                    if let Err(e) = manager.register(hotkey) {
-                        eprintln!("[경고] {name} 단축키 등록 실패: {e}");
+                for (name, hotkey) in [("비상 복구(R)", restore), ("화면 토글(D)", toggle)]
+                {
+                    match manager.register(hotkey) {
+                        Ok(()) => can_restore |= hotkey == restore,
+                        Err(e) => eprintln!("[경고] {name} 단축키 등록 실패: {e}"),
                     }
                 }
                 Some(manager)
@@ -38,7 +42,13 @@ impl Hotkeys {
             _manager: manager,
             restore_id: restore.id(),
             toggle_id: toggle.id(),
+            can_restore,
         }
+    }
+
+    /// 비상 복구 단축키를 쓸 수 있는지.
+    pub fn can_restore(&self) -> bool {
+        self.can_restore
     }
 
     pub fn poll(&self) -> Option<Command> {
@@ -74,6 +84,7 @@ mod tests {
             _manager: None,
             restore_id: 1,
             toggle_id: 2,
+            can_restore: true,
         };
         let pressed = HotKeyState::Pressed;
         assert_eq!(

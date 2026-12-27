@@ -3,26 +3,44 @@ use tray_icon::{
     Icon, TrayIcon, TrayIconBuilder,
 };
 
-use crate::app::{AppState, Command};
+use crate::app::{AppMode, AppState, Command};
 
 const ICON_SIZE: u32 = 32;
 
 pub struct Tray {
     // Drop되면 아이콘이 사라지므로 보관
     _icon: TrayIcon,
+    status: MenuItem,
+    modes: [(AppMode, CheckMenuItem); 3],
+    auto_detect: CheckMenuItem,
     display: MenuItem,
     keepawake: CheckMenuItem,
     quit: MenuItem,
 }
 
 impl Tray {
-    pub fn new() -> Result<Self, String> {
+    pub fn new(state: AppState) -> Result<Self, String> {
+        let status = MenuItem::new(state.status_text(), false, None);
+        let modes = [
+            (AppMode::MonitorMode, "모니터 모드 (외부 모니터)"),
+            (AppMode::AgentMode, "에이전트 모드 (24h 무인 가동)"),
+            (AppMode::RemotePrivacyMode, "원격 보안 모드 (커튼)"),
+        ]
+        .map(|(mode, label)| (mode, CheckMenuItem::new(label, true, false, None)));
+        let auto_detect = CheckMenuItem::new("자동 감지 (모니터/RustDesk)", true, true, None);
         let display = MenuItem::new("화면 끄기 / 켜기", true, None);
         let keepawake = CheckMenuItem::new("절전 방지 (Keep Awake)", true, false, None);
         let quit = MenuItem::new("종료 (Quit)", true, None);
 
         let menu = Menu::new();
         menu.append_items(&[
+            &status,
+            &PredefinedMenuItem::separator(),
+            &modes[0].1,
+            &modes[1].1,
+            &modes[2].1,
+            &auto_detect,
+            &PredefinedMenuItem::separator(),
             &display,
             &keepawake,
             &PredefinedMenuItem::separator(),
@@ -39,17 +57,26 @@ impl Tray {
             .build()
             .map_err(|e| format!("트레이 아이콘 생성 실패: {e}"))?;
 
-        Ok(Self {
+        let tray = Self {
             _icon: icon,
+            status,
+            modes,
+            auto_detect,
             display,
             keepawake,
             quit,
-        })
+        };
+        tray.sync(state);
+        Ok(tray)
     }
 
     pub fn poll(&self) -> Option<Command> {
         while let Ok(event) = MenuEvent::receiver().try_recv() {
-            if event.id == *self.display.id() {
+            if let Some((mode, _)) = self.modes.iter().find(|(_, item)| event.id == *item.id()) {
+                return Some(Command::SelectMode(*mode));
+            } else if event.id == *self.auto_detect.id() {
+                return Some(Command::ToggleAutoDetect);
+            } else if event.id == *self.display.id() {
                 return Some(Command::ToggleDisplay);
             } else if event.id == *self.keepawake.id() {
                 return Some(Command::ToggleKeepAwake);
@@ -60,9 +87,22 @@ impl Tray {
         None
     }
 
-    /// 체크 표시를 실제 상태와 맞춘다(클릭 시 자동으로 바뀌므로 실패 시 되돌림).
+    /// 메뉴를 실제 상태와 맞춘다(체크는 클릭 시 자동으로 바뀌므로 실패 시 되돌림).
     pub fn sync(&self, state: AppState) {
+        let text = state.status_text();
+        if self.status.text() != text {
+            self.status.set_text(text);
+        }
+        for (mode, item) in &self.modes {
+            item.set_checked(state.mode == *mode);
+            // 켜져 있는 모드는 언제든 끌 수 있어야 한다.
+            item.set_enabled(
+                *mode != AppMode::MonitorMode || state.has_external || state.mode == *mode,
+            );
+        }
+        self.auto_detect.set_checked(state.is_auto_detect);
         self.keepawake.set_checked(state.is_keepawake_enabled);
+        self.keepawake.set_enabled(!state.mode.forces_keepawake());
     }
 }
 
