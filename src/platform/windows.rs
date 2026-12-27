@@ -3,6 +3,7 @@ use std::{
     io,
     mem::{size_of, zeroed},
     ptr::{null, null_mut},
+    sync::atomic::{AtomicU32, Ordering},
     thread,
     time::Duration,
 };
@@ -18,7 +19,9 @@ use windows_sys::{
             DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
             QDC_ONLY_ACTIVE_PATHS,
         },
-        Foundation::{BOOL, ERROR_CLASS_ALREADY_EXISTS, HWND, LPARAM, RECT, TRUE, WPARAM},
+        Foundation::{
+            BOOL, ERROR_CLASS_ALREADY_EXISTS, HWND, LPARAM, LRESULT, RECT, TRUE, WPARAM,
+        },
         Graphics::Gdi::{
             EnumDisplayMonitors, GetMonitorInfoW, GetStockObject, BLACK_BRUSH, HDC, HMONITOR,
             MONITORINFO, MONITORINFOEXW,
@@ -26,21 +29,31 @@ use windows_sys::{
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
-            Input::KeyboardAndMouse::{mouse_event, MOUSEEVENTF_MOVE},
+            Input::KeyboardAndMouse::{
+                mouse_event, GetAsyncKeyState, MOUSEEVENTF_MOVE, VIRTUAL_KEY, VK_CONTROL,
+                VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU,
+                VK_RSHIFT, VK_RWIN, VK_SHIFT,
+            },
             WindowsAndMessaging::{
-                ClipCursor, CreateWindowExW, DefWindowProcW, DestroyWindow, GetSystemMetrics,
-                PostMessageW, RegisterClassW, SetLayeredWindowAttributes, SetWindowDisplayAffinity,
-                SetWindowPos, HWND_BROADCAST, HWND_TOPMOST, LWA_ALPHA, MONITORINFOF_PRIMARY,
+                CallNextHookEx, ClipCursor, CreateWindowExW, DefWindowProcW, DestroyWindow,
+                GetSystemMetrics, PostMessageW, RegisterClassW, SetLayeredWindowAttributes,
+                SetWindowDisplayAffinity, SetWindowPos, SetWindowsHookExW, UnhookWindowsHookEx,
+                HC_ACTION, HHOOK, HWND_BROADCAST, HWND_TOPMOST, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
+                LLKHF_UP, LLMHF_INJECTED, LWA_ALPHA, MONITORINFOF_PRIMARY, MSLLHOOKSTRUCT,
                 SC_MONITORPOWER, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
                 SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, WDA_EXCLUDEFROMCAPTURE,
-                WM_SYSCOMMAND, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-                WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+                WH_KEYBOARD_LL, WH_MOUSE_LL, WM_SYSCOMMAND, WNDCLASSW, WS_EX_LAYERED,
+                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
             },
         },
     },
 };
 
-use super::{MonitorInfo, PlatformController, Rect};
+use super::{MonitorInfo, PlatformController, Rect, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
+
+// 훅 콜백에는 사용자 데이터를 넘길 수 없어 전역에 보관한다.
+static EMERGENCY_VK: AtomicU32 = AtomicU32::new(0);
+static EMERGENCY_MODIFIERS: AtomicU32 = AtomicU32::new(0);
 
 const MONITOR_OFF: LPARAM = 2;
 const MONITOR_ON: LPARAM = -1;
@@ -52,6 +65,8 @@ const OVERLAY_CLASS: PCWSTR = w!("OpenClamOverlay");
 pub struct WindowsController {
     curtain: Overlay,
     cover: Overlay,
+    /// 설치된 (키보드, 마우스) 훅.
+    hooks: Cell<Option<(HHOOK, HHOOK)>>,
 }
 
 impl WindowsController {
@@ -64,13 +79,59 @@ impl WindowsController {
         Self {
             curtain: Overlay::new(true),
             cover: Overlay::new(false),
+            hooks: Cell::new(None),
         }
+    }
+
+    /// 훅 콜백은 설치한 스레드의 메시지 루프에서 호출된다.
+    fn lock_input(&self) -> Result<(), String> {
+        if self.hooks.get().is_some() {
+            return Ok(());
+        }
+        unsafe {
+            let instance = GetModuleHandleW(null());
+            let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), instance, 0);
+            if keyboard.is_null() {
+                return Err(last_error("키보드 잠금 실패"));
+            }
+            let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), instance, 0);
+            if mouse.is_null() {
+                let error = last_error("마우스 잠금 실패");
+                UnhookWindowsHookEx(keyboard);
+                return Err(error);
+            }
+            self.hooks.set(Some((keyboard, mouse)));
+        }
+        Ok(())
+    }
+
+    fn unlock_input(&self) -> Result<(), String> {
+        let Some((keyboard, mouse)) = self.hooks.take() else {
+            return Ok(());
+        };
+        // 하나가 실패해도 다른 하나는 반드시 해제한다.
+        let keyboard_ok = unsafe { UnhookWindowsHookEx(keyboard) } != 0;
+        let mouse_ok = unsafe { UnhookWindowsHookEx(mouse) } != 0;
+        if keyboard_ok && mouse_ok {
+            Ok(())
+        } else {
+            Err(last_error("입력 잠금 해제 실패"))
+        }
+    }
+}
+
+impl Drop for WindowsController {
+    fn drop(&mut self) {
+        let _ = self.unlock_input();
     }
 }
 
 impl PlatformController for WindowsController {
     fn turn_off_display(&self) -> Result<(), String> {
-        thread::sleep(INPUT_SETTLE_DELAY);
+        // 훅 설치 중 스레드를 멈추면 Windows가 훅을 조용히 제거할 수 있다.
+        if self.hooks.get().is_none() {
+            thread::sleep(INPUT_SETTLE_DELAY);
+        }
         post_monitor_power(MONITOR_OFF)
     }
 
@@ -126,9 +187,88 @@ impl PlatformController for WindowsController {
         self.curtain.set(enabled.then(virtual_screen))
     }
 
+    fn set_local_input_locked(&self, locked: bool) -> Result<(), String> {
+        if locked {
+            self.lock_input()
+        } else {
+            self.unlock_input()
+        }
+    }
+
+    fn configure_emergency_hotkey(&self, modifiers: u32, vk: u32) {
+        EMERGENCY_MODIFIERS.store(modifiers, Ordering::Relaxed);
+        EMERGENCY_VK.store(vk, Ordering::Relaxed);
+    }
+
     fn permission_notice(&self) -> Option<String> {
         Some("참고: 관리자 권한 창 위에서는 단축키/마우스 가두기가 제한될 수 있습니다.".into())
     }
+}
+
+/// 원격 접속에서 주입한 입력은 통과시킨다.
+fn should_block_mouse(flags: u32) -> bool {
+    flags & LLMHF_INJECTED == 0
+}
+
+fn should_block_keyboard(
+    vk: u32,
+    flags: u32,
+    is_key_up: bool,
+    emergency_vk: u32,
+    emergency_modifiers_held: bool,
+) -> bool {
+    // 키업을 막으면 잠금 직전에 눌려 있던 키가 고착된다.
+    !(flags & LLKHF_INJECTED != 0
+        || is_key_up
+        || is_modifier(vk)
+        || (vk == emergency_vk && emergency_modifiers_held))
+}
+
+fn is_modifier(vk: u32) -> bool {
+    [
+        VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_CONTROL, VK_LCONTROL, VK_RCONTROL, VK_MENU, VK_LMENU,
+        VK_RMENU, VK_LWIN, VK_RWIN,
+    ]
+    .iter()
+    .any(|&key| u32::from(key) == vk)
+}
+
+fn modifiers_held(required: u32) -> bool {
+    let down = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
+    let held = |bit: u32, pressed: bool| required & bit == 0 || pressed;
+    held(MOD_ALT, down(VK_MENU))
+        && held(MOD_CONTROL, down(VK_CONTROL))
+        && held(MOD_SHIFT, down(VK_SHIFT))
+        && held(MOD_WIN, down(VK_LWIN) || down(VK_RWIN))
+}
+
+unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        // HC_ACTION이면 lparam은 KBDLLHOOKSTRUCT를 가리킨다.
+        let event = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
+        let blocked = should_block_keyboard(
+            event.vkCode,
+            event.flags,
+            event.flags & LLKHF_UP != 0,
+            EMERGENCY_VK.load(Ordering::Relaxed),
+            modifiers_held(EMERGENCY_MODIFIERS.load(Ordering::Relaxed)),
+        );
+        if blocked {
+            return 1;
+        }
+    }
+    unsafe { CallNextHookEx(null_mut(), code, wparam, lparam) }
+}
+
+unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        // HC_ACTION이면 lparam은 MSLLHOOKSTRUCT를 가리킨다.
+        let event = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
+        if should_block_mouse(event.flags) {
+            return 1;
+        }
+    }
+    unsafe { CallNextHookEx(null_mut(), code, wparam, lparam) }
 }
 
 /// 클릭이 통과하는 최상위 검은 창. 원격 조작이 막히지 않도록 입력은 받지 않는다.
@@ -364,6 +504,36 @@ fn last_error(context: &str) -> String {
 mod tests {
     use super::*;
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowDisplayAffinity, IsWindow};
+
+    // 실제 훅은 설치하면 입력이 막히므로 판정 함수만 검사한다.
+    const W: u32 = b'W' as u32;
+
+    #[test]
+    fn blocks_only_physical_mouse_input() {
+        assert!(should_block_mouse(0));
+        assert!(!should_block_mouse(LLMHF_INJECTED));
+    }
+
+    #[test]
+    fn blocks_physical_keys() {
+        assert!(should_block_keyboard(u32::from(b'A'), 0, false, W, false));
+        assert!(should_block_keyboard(u32::from(b'A'), 0, false, W, true));
+        assert!(should_block_keyboard(W, 0, false, W, false));
+    }
+
+    #[test]
+    fn passes_remote_keyup_modifier_and_emergency_keys() {
+        let a = u32::from(b'A');
+        assert!(!should_block_keyboard(a, LLKHF_INJECTED, false, W, false));
+        assert!(!should_block_keyboard(a, LLKHF_UP, true, W, false));
+        assert!(!should_block_keyboard(W, 0, false, W, true));
+        for key in [
+            VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_CONTROL, VK_LCONTROL, VK_RCONTROL, VK_MENU,
+            VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN,
+        ] {
+            assert!(!should_block_keyboard(u32::from(key), 0, false, W, false));
+        }
+    }
 
     #[test]
     fn lists_monitors_with_valid_area() {

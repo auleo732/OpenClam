@@ -71,6 +71,13 @@ fn run() -> Result<(), String> {
         eprintln!("[경고] 비상 복구 단축키를 쓸 수 없어 자동 감지를 끄고 시작합니다.");
         app.disable_auto_detect();
     }
+    // 비상 복구 수단이 없으면 입력을 잠그지 않는다.
+    match hotkeys.restore_hotkey_win_vk() {
+        Some((modifiers, vk)) if hotkeys.can_restore() => {
+            app.configure_emergency_hotkey(modifiers, vk);
+        }
+        _ => app.set_input_lock_allowed(false),
+    }
     let tray = Tray::new(app.state(), notice.as_deref(), hotkeys.toggle_label())?;
     let monitor = SystemMonitor::start()?;
     run_event_loop(|is_tick| {

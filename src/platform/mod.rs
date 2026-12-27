@@ -37,6 +37,12 @@ pub struct MonitorInfo {
     pub is_internal: bool,
 }
 
+/// 비상 복구 단축키의 조합키 비트.
+pub const MOD_ALT: u32 = 1;
+pub const MOD_CONTROL: u32 = 2;
+pub const MOD_SHIFT: u32 = 4;
+pub const MOD_WIN: u32 = 8;
+
 /// OS별 화면 제어 공통 인터페이스.
 pub trait PlatformController {
     fn turn_off_display(&self) -> Result<(), String>;
@@ -49,6 +55,10 @@ pub trait PlatformController {
     fn cover_screen(&self, rect: Option<Rect>) -> Result<(), String>;
     /// 물리 화면 전체를 가리되 원격 캡처에는 보이지 않는 커튼.
     fn set_privacy_curtain(&self, enabled: bool) -> Result<(), String>;
+    /// 물리 키보드·마우스 입력 차단. 원격에서 주입된 입력은 통과한다.
+    fn set_local_input_locked(&self, locked: bool) -> Result<(), String>;
+    /// 입력 잠금 중에도 통과시켜야 하는 비상 복구 단축키(`MOD_*` 조합, Windows VK).
+    fn configure_emergency_hotkey(&self, _modifiers: u32, _vk: u32) {}
     /// 시작할 때 사용자에게 보여 줄 권한 안내. 없으면 `None`.
     fn permission_notice(&self) -> Option<String> {
         None

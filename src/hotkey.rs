@@ -6,6 +6,7 @@ use global_hotkey::{
 use crate::{
     app::Command,
     config::{DEFAULT_RESTORE_HOTKEY, DEFAULT_TOGGLE_HOTKEY},
+    platform::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN},
 };
 
 pub struct Hotkeys {
@@ -15,6 +16,37 @@ pub struct Hotkeys {
     toggle_id: u32,
     can_restore: bool,
     toggle_label: Option<String>,
+    restore_win: Option<(u32, u32)>,
+}
+
+/// 단축키를 (`MOD_*` 조합, Windows VK)로 바꾼다.
+fn to_win_vk(hotkey: &HotKey) -> Option<(u32, u32)> {
+    let vk = (b'A'..=b'Z')
+        .chain(b'0'..=b'9')
+        .find(|&c| parse_key(&char::from(c).to_string()) == Some(hotkey.key))
+        .map(u32::from)
+        .or_else(|| {
+            (1..=12)
+                .find(|n| parse_key(&format!("F{n}")) == Some(hotkey.key))
+                .map(|n| 0x6F + n)
+        })
+        .or(match hotkey.key {
+            Code::Space => Some(0x20),
+            Code::Escape => Some(0x1B),
+            Code::Tab => Some(0x09),
+            Code::Backquote => Some(0xC0),
+            _ => None,
+        })?;
+    let modifiers = [
+        (Modifiers::ALT, MOD_ALT),
+        (Modifiers::CONTROL, MOD_CONTROL),
+        (Modifiers::SHIFT, MOD_SHIFT),
+        (Modifiers::SUPER, MOD_WIN),
+    ]
+    .into_iter()
+    .filter(|&(modifier, _)| hotkey.mods.contains(modifier))
+    .fold(0, |mask, (_, bit)| mask | bit);
+    Some((modifiers, vk))
 }
 
 /// `"Ctrl+Alt+Q"` 형식의 문자열을 단축키로 바꾼다.
@@ -134,7 +166,13 @@ impl Hotkeys {
             toggle_id: toggle.id(),
             can_restore,
             toggle_label,
+            restore_win: to_win_vk(&restore),
         }
+    }
+
+    /// 적용 중인 비상 복구 단축키의 (`MOD_*` 조합, Windows VK).
+    pub fn restore_hotkey_win_vk(&self) -> Option<(u32, u32)> {
+        self.restore_win
     }
 
     /// 등록에 성공한 화면 토글 단축키의 표시 문자열.
@@ -182,6 +220,7 @@ mod tests {
             toggle_id: 2,
             can_restore: true,
             toggle_label: None,
+            restore_win: None,
         };
         let pressed = HotKeyState::Pressed;
         assert_eq!(
@@ -237,6 +276,15 @@ mod tests {
         ] {
             assert!(parse_hotkey(spec).is_err(), "{spec}");
         }
+    }
+
+    #[test]
+    fn maps_hotkeys_to_windows_keys() {
+        let map = |spec| to_win_vk(&parse_hotkey(spec).unwrap());
+        assert_eq!(map("Ctrl+Alt+W"), Some((MOD_CONTROL | MOD_ALT, 0x57)));
+        assert_eq!(map("Win+Shift+1"), Some((MOD_WIN | MOD_SHIFT, 0x31)));
+        assert_eq!(map("Alt+F12"), Some((MOD_ALT, 0x7B)));
+        assert_eq!(map("Ctrl+~"), Some((MOD_CONTROL, 0xC0)));
     }
 
     #[test]

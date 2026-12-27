@@ -72,6 +72,15 @@ extern "C" {
 pub struct MacosController {
     curtain: Cell<bool>,
     covered: Cell<Option<Rect>>,
+    mouse_locked: Cell<bool>,
+}
+
+impl Drop for MacosController {
+    fn drop(&mut self) {
+        if self.mouse_locked.get() {
+            unsafe { CGAssociateMouseAndMouseCursorPosition(1) };
+        }
+    }
 }
 
 impl MacosController {
@@ -168,6 +177,19 @@ impl PlatformController for MacosController {
             self.curtain.set(previous);
             let _ = self.apply_gamma();
         })
+    }
+
+    /// 키보드 차단은 권한 제약이 커서 마우스만 분리한다.
+    fn set_local_input_locked(&self, locked: bool) -> Result<(), String> {
+        if locked == self.mouse_locked.get() {
+            return Ok(());
+        }
+        let status = unsafe { CGAssociateMouseAndMouseCursorPosition(u32::from(!locked)) };
+        if status != 0 {
+            return Err(format!("마우스 잠금 설정 실패(CoreGraphics 오류 {status})."));
+        }
+        self.mouse_locked.set(locked);
+        Ok(())
     }
 
     fn permission_notice(&self) -> Option<String> {

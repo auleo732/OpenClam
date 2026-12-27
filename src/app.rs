@@ -49,6 +49,7 @@ pub struct AppState {
     pub is_display_off: bool,
     pub is_keepawake_enabled: bool,
     pub is_curtain_on: bool,
+    pub is_local_input_locked: bool,
     pub is_cursor_confined: bool,
     pub is_internal_covered: bool,
     pub is_auto_detect: bool,
@@ -65,6 +66,7 @@ impl Default for AppState {
             is_display_off: false,
             is_keepawake_enabled: false,
             is_curtain_on: false,
+            is_local_input_locked: false,
             is_cursor_confined: false,
             is_internal_covered: false,
             is_auto_detect: true,
@@ -106,6 +108,8 @@ pub struct App {
     remote_seen: bool,
     /// 원격 보안 모드가 자동으로 끝난 뒤 돌아갈 모드.
     resume_mode: AppMode,
+    /// 비상 복구 단축키를 쓸 수 없으면 입력 잠금을 하지 않는다.
+    input_lock_allowed: bool,
 }
 
 impl App {
@@ -121,7 +125,21 @@ impl App {
             remote_armed: true,
             remote_seen: false,
             resume_mode: AppMode::Normal,
+            input_lock_allowed: true,
         }
+    }
+
+    pub fn set_input_lock_allowed(&mut self, allowed: bool) {
+        self.input_lock_allowed = allowed;
+        if !allowed {
+            if let Err(e) = self.set_input_lock(false) {
+                eprintln!("[경고] {e}");
+            }
+        }
+    }
+
+    pub fn configure_emergency_hotkey(&self, modifiers: u32, vk: u32) {
+        self.platform.configure_emergency_hotkey(modifiers, vk);
     }
 
     /// 시작 시 저장된 설정을 적용한다.
@@ -220,6 +238,9 @@ impl App {
     }
 
     fn apply_mode(&mut self, target: AppMode, layout: Option<ScreenLayout>) -> Result<(), String> {
+        if target != AppMode::RemotePrivacyMode {
+            self.set_input_lock(false)?;
+        }
         self.set_keepawake(self.user_keepawake || target.forces_keepawake())?;
         if target == AppMode::AgentMode {
             self.turn_off_display()?;
@@ -230,7 +251,9 @@ impl App {
             Some(layout) => self.apply_layout(layout)?,
             None => self.release_layout()?,
         }
-        if target != AppMode::RemotePrivacyMode {
+        if target == AppMode::RemotePrivacyMode {
+            self.set_input_lock(true)?;
+        } else {
             self.set_curtain(false)?;
         }
         Ok(())
@@ -341,6 +364,7 @@ impl App {
     /// 기록된 상태와 무관하게 모든 제한을 즉시 풀고 초기 상태로 되돌린다.
     /// 하나가 실패해도 나머지는 계속 시도한다.
     pub fn emergency_restore(&mut self) -> Result<(), String> {
+        let input = self.force_input_unlock();
         let display = self.restore_display();
         let curtain = self.force_curtain_off();
         let layout = self.force_layout_release();
@@ -353,7 +377,27 @@ impl App {
         self.remote_armed = false;
         self.remote_seen = false;
         self.resume_mode = AppMode::Normal;
-        display.and(curtain).and(layout).and(power)
+        input.and(display).and(curtain).and(layout).and(power)
+    }
+
+    fn set_input_lock(&mut self, locked: bool) -> Result<(), String> {
+        if locked {
+            if self.input_lock_allowed {
+                self.platform.set_local_input_locked(true)?;
+                self.state.is_local_input_locked = true;
+            }
+            Ok(())
+        } else if self.state.is_local_input_locked {
+            self.force_input_unlock()
+        } else {
+            Ok(())
+        }
+    }
+
+    fn force_input_unlock(&mut self) -> Result<(), String> {
+        self.platform.set_local_input_locked(false)?;
+        self.state.is_local_input_locked = false;
+        Ok(())
     }
 
     fn turn_off_display(&mut self) -> Result<(), String> {
@@ -424,6 +468,7 @@ impl App {
 
     /// 적용 중인 화면 제한만 모두 푼다.
     fn release_screen(&mut self) -> Result<(), String> {
+        let input = self.set_input_lock(false);
         let curtain = self.set_curtain(false);
         let layout = self.release_layout();
         let display = if self.state.is_display_off {
@@ -431,7 +476,7 @@ impl App {
         } else {
             Ok(())
         };
-        curtain.and(layout).and(display)
+        input.and(curtain).and(layout).and(display)
     }
 }
 
@@ -532,6 +577,9 @@ mod tests {
         }
         fn set_privacy_curtain(&self, enabled: bool) -> Result<(), String> {
             self.call(if enabled { "curtain_on" } else { "curtain_off" })
+        }
+        fn set_local_input_locked(&self, locked: bool) -> Result<(), String> {
+            self.call(if locked { "lock" } else { "unlock" })
         }
     }
 
@@ -679,7 +727,45 @@ mod tests {
         app.select_mode(AppMode::AgentMode).unwrap();
         platform.clear_calls();
         app.select_mode(AppMode::RemotePrivacyMode).unwrap();
-        assert_eq!(platform.calls(), ["curtain_on", "restore"]);
+        assert_eq!(platform.calls(), ["curtain_on", "restore", "lock"]);
+    }
+
+    #[test]
+    fn remote_mode_locks_and_unlocks_local_input() {
+        let (mut app, platform, _) = setup();
+        app.select_mode(AppMode::RemotePrivacyMode).unwrap();
+        assert!(app.state().is_local_input_locked);
+        app.select_mode(AppMode::RemotePrivacyMode).unwrap();
+        assert!(!app.state().is_local_input_locked);
+        assert_eq!(
+            platform.calls(),
+            ["curtain_on", "lock", "unlock", "curtain_off"]
+        );
+
+        // 화면 소등보다 잠금 해제가 먼저다.
+        app.select_mode(AppMode::RemotePrivacyMode).unwrap();
+        platform.clear_calls();
+        app.select_mode(AppMode::AgentMode).unwrap();
+        assert_eq!(platform.calls(), ["unlock", "off", "curtain_off"]);
+        assert!(!app.state().is_local_input_locked);
+    }
+
+    #[test]
+    fn failed_input_lock_rolls_back_remote_mode() {
+        let (mut app, platform, _) = setup();
+        platform.fail_on(Some("lock"));
+        assert!(app.select_mode(AppMode::RemotePrivacyMode).is_err());
+        assert_eq!(app.state(), AppState::default());
+        assert_eq!(platform.calls(), ["curtain_on", "lock", "curtain_off"]);
+    }
+
+    #[test]
+    fn input_is_not_locked_without_emergency_hotkey() {
+        let (mut app, platform, _) = setup();
+        app.set_input_lock_allowed(false);
+        app.select_mode(AppMode::RemotePrivacyMode).unwrap();
+        assert!(app.state().is_curtain_on && !app.state().is_local_input_locked);
+        assert!(!platform.calls().contains(&"lock"));
     }
 
     #[test]
@@ -883,7 +969,7 @@ mod tests {
             rig.app.emergency_restore().unwrap();
             assert_eq!(
                 rig.platform.calls(),
-                ["restore", "curtain_off", "unconfine", "uncover"]
+                ["unlock", "restore", "curtain_off", "unconfine", "uncover"]
             );
             let expected = AppState {
                 has_external: true,
@@ -924,7 +1010,7 @@ mod tests {
 
         for (mode, expected) in [
             (AppMode::AgentMode, vec!["restore"]),
-            (AppMode::RemotePrivacyMode, vec!["curtain_off"]),
+            (AppMode::RemotePrivacyMode, vec!["unlock", "curtain_off"]),
             (AppMode::MonitorMode, vec!["unconfine", "uncover"]),
         ] {
             let mut rig = Rig::new();
