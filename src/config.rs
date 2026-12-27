@@ -35,11 +35,8 @@ impl Default for AppConfig {
 impl AppConfig {
     /// 읽기나 해석에 실패하면 경고를 남기고 기본값을 쓴다.
     pub fn load_or_default(path: &Path) -> Self {
-        let loaded = fs::read_to_string(path)
-            .map_err(|e| e.to_string())
-            .and_then(|text| toml::from_str::<Self>(&text).map_err(|e| e.to_string()));
-        match loaded {
-            Ok(config) => config.clamped(),
+        match Self::load(path) {
+            Ok(config) => config,
             Err(e) => {
                 eprintln!(
                     "[경고] 설정 파일을 읽지 못해 기본값을 사용합니다({}): {e}",
@@ -48,6 +45,13 @@ impl AppConfig {
                 Self::default()
             }
         }
+    }
+
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+        toml::from_str::<Self>(&text)
+            .map(Self::clamped)
+            .map_err(|e| e.to_string())
     }
 
     /// 임시 파일에 쓴 뒤 교체해, 도중에 끊겨도 기존 설정이 남게 한다.
@@ -78,6 +82,26 @@ pub fn default_path() -> Option<PathBuf> {
     let base = std::env::var_os("HOME")
         .map(|home| PathBuf::from(home).join("Library/Application Support"));
     base.map(|dir| dir.join("OpenClam").join("config.toml"))
+}
+
+/// 설정 파일을 텍스트 편집기로 연다. 파일이 없으면 현재 설정으로 먼저 만든다.
+pub fn open_config_file(path: &Path, current: &AppConfig) -> Result<(), String> {
+    if !path.exists() {
+        current.save(path)?;
+    }
+    #[cfg(target_os = "windows")]
+    let mut editor = std::process::Command::new("notepad.exe");
+    #[cfg(target_os = "macos")]
+    let mut editor = {
+        let mut command = std::process::Command::new("open");
+        command.args(["-t"]);
+        command
+    };
+    editor
+        .arg(path)
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("설정 파일 열기 실패({}): {e}", path.display()))
 }
 
 #[cfg(test)]
@@ -163,6 +187,14 @@ mod tests {
             let path = dir.write(text);
             assert_eq!(AppConfig::load_or_default(&path), AppConfig::default());
         }
+    }
+
+    #[test]
+    fn load_reports_errors() {
+        let dir = TempDir::new("load");
+        assert!(AppConfig::load(&dir.file()).is_err());
+        let path = dir.write("auto_detect = ???");
+        assert!(AppConfig::load(&path).is_err());
     }
 
     #[test]

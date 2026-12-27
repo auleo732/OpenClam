@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenClam 사용 안내서</title>
+  <style>
+    :root {
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --surface-soft: #f0f7f8;
+      --text: #16202a;
+      --muted: #556575;
+      --border: #dfe6ec;
+      --accent: #008996;
+      --accent-dark: #006a74;
+      --accent-light: #e5f5f7;
+      --warn-bg: #fff8eb;
+      --warn-border: #f0c36d;
+      --warn-text: #7a4f01;
+      --safe-bg: #eefaf3;
+      --safe-border: #8ad3a8;
+      --safe-text: #145c33;
+      --code-bg: #18222d;
+      --code-text: #e8f1f5;
+      --radius: 14px;
+      --shadow: 0 6px 24px rgba(16, 36, 48, 0.06);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 36px 20px 72px;
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, #0b2530 0%, #006b76 62%, #008996 100%);
+      color: #ffffff;
+      border-radius: 20px;
+      padding: 40px 36px;
+      box-shadow: 0 14px 36px rgba(0, 107, 118, 0.22);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-top {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      margin-bottom: 16px;
+    }
+
+    .logo {
+      width: 56px;
+      height: 56px;
+      flex-shrink: 0;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.14);
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+    }
+
+    .hero h1 {
+      margin: 0;
+      font-size: 2rem;
+      letter-spacing: -0.02em;
+    }
+
+    .hero-sub {
+      margin: 4px 0 0;
+      font-size: 1rem;
+      color: rgba(255, 255, 255, 0.86);
+    }
+
+    .hero-desc {
+      margin: 14px 0 22px;
+      font-size: 1.05rem;
+      color: rgba(255, 255, 255, 0.94);
+      max-width: 700px;
+    }
+
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+    }
+
+    /* Sections */
+    section {
+      margin-top: 28px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 30px;
+      box-shadow: var(--shadow);
+    }
+
+    h2 {
+      margin: 0 0 16px;
+      font-size: 1.32rem;
+      letter-spacing: -0.015em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+    }
+
+    h2 .tag {
+      display: inline-grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--accent-light);
+      color: var(--accent-dark);
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+
+    h3 {
+      margin: 0 0 8px;
+      font-size: 1.05rem;
+    }
+
+    p { margin: 0 0 12px; }
+    p:last-child { margin-bottom: 0; }
+
+    /* Steps */
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .step {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+
+    .step-num {
+      display: inline-block;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--accent-dark);
+      background: var(--accent-light);
+      padding: 3px 9px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+
+    .step p {
+      font-size: 0.93rem;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    /* Callouts */
+    .callout {
+      border-radius: 12px;
+      padding: 15px 18px;
+      font-size: 0.94rem;
+      margin-top: 14px;
+    }
+
+    .callout-warn {
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      color: var(--warn-text);
+    }
+
+    .callout-safe {
+      background: var(--safe-bg);
+      border: 1px solid var(--safe-border);
+      color: var(--safe-text);
+    }
+
+    .callout strong { display: inline-block; margin-bottom: 4px; }
+
+    /* Mode cards */
+    .modes {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 16px;
+    }
+
+    .mode-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      background: #fcfdfe;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .mode-pill {
+      align-self: flex-start;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--accent-light);
+      color: var(--accent-dark);
+    }
+
+    .mode-card p {
+      font-size: 0.93rem;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .mode-card ul {
+      margin: 6px 0 0;
+      padding-left: 18px;
+      font-size: 0.9rem;
+      color: var(--text);
+    }
+
+    .mode-card li { margin-bottom: 4px; }
+
+    /* Shortcuts */
+    .shortcut-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 14px;
+    }
+
+    .shortcut-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      background: var(--surface-soft);
+    }
+
+    .shortcut-box.emergency {
+      background: #fff5f5;
+      border-color: #f3b8b8;
+    }
+
+    .keys {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 8px 0 10px;
+      flex-wrap: wrap;
+    }
+
+    kbd {
+      display: inline-block;
+      padding: 5px 10px;
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--text);
+      background: #ffffff;
+      border: 1px solid #c5d1dc;
+      border-bottom-width: 3px;
+      border-radius: 7px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    }
+
+    .plus {
+      font-weight: 700;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .shortcut-note {
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    /* Safety list */
+    .safety-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .safety-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      background: var(--bg);
+      font-size: 0.9rem;
+    }
+
+    .safety-item strong {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--text);
+    }
+
+    .safety-item span { color: var(--muted); }
+
+    /* Code block */
+    .code-wrap {
+      position: relative;
+      margin-top: 12px;
+    }
+
+    pre {
+      margin: 0;
+      background: var(--code-bg);
+      color: var(--code-text);
+      padding: 18px 20px;
+      border-radius: 12px;
+      overflow-x: auto;
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+
+    .copy-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 8px;
+      padding: 5px 11px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.24); }
+
+    code.inline {
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 0.88em;
+      background: #edf2f6;
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: #0b4c54;
+    }
+
+    /* FAQ / Notes */
+    .notes-list {
+      margin: 0;
+      padding-left: 20px;
+      font-size: 0.94rem;
+      color: var(--text);
+    }
+
+    .notes-list li { margin-bottom: 9px; }
+    .notes-list li:last-child { margin-bottom: 0; }
+
+    footer {
+      margin-top: 30px;
+      text-align: center;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+
+    @media (max-width: 600px) {
+      .hero { padding: 28px 22px; }
+      section { padding: 22px 18px; }
+      .hero h1 { font-size: 1.6rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Hero -->
+    <header class="hero">
+      <div class="hero-top">
+        <div class="logo" aria-hidden="true">
+          <svg width="34" height="34" viewBox="0 0 32 32" fill="none">
+            <circle cx="16" cy="16" r="15" fill="#008996"/>
+            <rect x="8" y="9" width="16" height="10" rx="1.5" fill="#ffffff"/>
+            <rect x="6" y="21" width="20" height="2.4" rx="1.2" fill="#ffffff"/>
+          </svg>
+        </div>
+        <div>
+          <h1>OpenClam</h1>
+          <p class="hero-sub">오픈-클램쉘 &amp; AI 에이전트 무인 가동 유틸리티</p>
+        </div>
+      </div>
+      <p class="hero-desc">
+        노트북 <strong>덮개를 열어 발열을 해소한 상태에서 액정만 끄고</strong> 사용할 수 있는 초경량 시스템 트레이 앱입니다.
+        외부 모니터 작업, 24시간 AI 에이전트 무인 가동, 원격 접속 시 사생활 보호를 한 번에 해결합니다.
+      </p>
+      <div class="badges">
+        <span class="badge">Windows 10 (2004+) / 11 · 64비트</span>
+        <span class="badge">무설치 단일 실행 파일 (약 3.3MB)</span>
+        <span class="badge">외부 DLL 불필요</span>
+        <span class="badge">4중 자동 복구 안전장치</span>
+      </div>
+    </header>
+
+    <!-- Quick Start -->
+    <section>
+      <h2><span class="tag">1</span> 빠른 시작 (설치 없이 바로 실행)</h2>
+      <div class="steps">
+        <div class="step">
+          <span class="step-num">STEP 1</span>
+          <h3>파일 실행</h3>
+          <p><code class="inline">openclam.exe</code>를 더블클릭해 실행합니다. 별도 설치나 추가 파일이 필요 없습니다.</p>
+        </div>
+        <div class="step">
+          <span class="step-num">STEP 2</span>
+          <h3>트레이 아이콘 확인</h3>
+          <p>작업 표시줄 오른쪽 아래(숨겨진 아이콘 포함)에 청록색 OpenClam 아이콘이 나타납니다.</p>
+        </div>
+        <div class="step">
+          <span class="step-num">STEP 3</span>
+          <h3>우클릭 또는 단축키</h3>
+          <p>아이콘을 우클릭해 모드를 선택하거나, 왼손 단축키로 즉시 화면을 끄고 켤 수 있습니다.</p>
+        </div>
+      </div>
+
+      <div class="callout callout-warn">
+        <strong>처음 실행할 때 파란색 "Windows의 PC 보호" 창이 뜬다면?</strong><br />
+        공식 유료 코드 서명이 없는 개인 제작 프로그램이라 Windows SmartScreen 경고가 한 번 표시될 수 있습니다.<br />
+        경고 창에서 <strong>[추가 정보] → [실행]</strong>을 누르시면 정상 실행되며, 이후부터는 경고 없이 바로 켜집니다.
+      </div>
+    </section>
+
+    <!-- 3 Modes -->
+    <section>
+      <h2><span class="tag">2</span> 핵심 3가지 모드</h2>
+      <p>트레이 메뉴 맨 위에는 <strong>현재 모드와 실시간 CPU 온도</strong>가 표시됩니다. 켜져 있는 모드를 다시 누르면 기본 상태로 돌아옵니다.</p>
+      <div class="modes">
+        <div class="mode-card">
+          <span class="mode-pill">모니터 모드</span>
+          <h3>외부 모니터 전용 작업</h3>
+          <p>외부 모니터를 연결했을 때 노트북 화면은 검게 가리고 외부 모니터에만 집중합니다.</p>
+          <ul>
+            <li>노트북 내장 화면 검은 가림 처리</li>
+            <li>마우스 커서를 외부 모니터 영역에 가둠</li>
+            <li>외부 모니터 새로 연결 시 자동 시작 가능</li>
+          </ul>
+        </div>
+
+        <div class="mode-card">
+          <span class="mode-pill">에이전트 모드</span>
+          <h3>24시간 AI 무인 가동</h3>
+          <p>덮개를 열어 통풍을 유지하면서 액정만 끄고 노트북을 계속 작동시킵니다.</p>
+          <ul>
+            <li>시스템 절전 모드 강력 차단 (Keep Awake)</li>
+            <li>액정 소등으로 전력·발열 절감</li>
+            <li>트레이 메뉴에서 실시간 CPU 온도 확인</li>
+          </ul>
+        </div>
+
+        <div class="mode-card">
+          <span class="mode-pill">원격 보안 모드</span>
+          <h3>원격 접속 사생활 보호</h3>
+          <p>RustDesk 등 원격 접속 중 내 노트북 앞의 타인에게 화면이 노출되지 않게 막습니다.</p>
+          <ul>
+            <li>물리 노트북 화면만 검게 가림 (원격 화면은 정상 송출)</li>
+            <li>노트북 로컬 키보드·마우스 입력 잠금</li>
+            <li>RustDesk 실행 감지 시 자동 진입 · 종료 시 자동 해제</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Hotkeys -->
+    <section>
+      <h2><span class="tag">3</span> 기본 단축키 (왼손 한 손 조작)</h2>
+      <p>어느 창에서 작업 중이든 즉시 동작합니다. 아래 단축키는 설정 파일에서 원하는 조합으로 바꿀 수 있습니다.</p>
+      <div class="shortcut-grid">
+        <div class="shortcut-box">
+          <h3>화면 끄기 / 켜기</h3>
+          <div class="keys">
+            <kbd>Ctrl</kbd><span class="plus">+</span><kbd>Alt</kbd><span class="plus">+</span><kbd>Q</kbd>
+          </div>
+          <p class="shortcut-note">수동으로 화면을 끄거나 다시 켭니다. (macOS: Control + Option + Q)</p>
+        </div>
+
+        <div class="shortcut-box emergency">
+          <h3>비상 복구 (모든 잠금 즉시 해제)</h3>
+          <div class="keys">
+            <kbd>Ctrl</kbd><span class="plus">+</span><kbd>Alt</kbd><span class="plus">+</span><kbd>W</kbd>
+          </div>
+          <p class="shortcut-note">화면 가림, 마우스 가두기, 로컬 입력 잠금, 절전 방지를 <strong>즉시 모두 해제</strong>합니다.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Safety -->
+    <section>
+      <h2><span class="tag">4</span> 화면 먹통 &amp; 입력 잠금 4중 안전장치</h2>
+      <p>원격 보안 모드로 로컬 키보드·마우스가 잠겨 있거나 화면이 꺼져 있어도, 아래 방법으로 언제든 안전하게 풀 수 있습니다.</p>
+
+      <div class="safety-list">
+        <div class="safety-item">
+          <strong>1. 비상 단축키 예외 통과</strong>
+          <span>로컬 입력이 잠겨 있어도 <code class="inline">Ctrl+Alt+W</code>만 예외로 통과되어 1초 만에 해제됩니다.</span>
+        </div>
+        <div class="safety-item">
+          <strong>2. 원격 화면에서 직접 해제</strong>
+          <span>RustDesk 원격 입력은 차단되지 않으므로 원격 화면의 트레이 메뉴에서 끌 수 있습니다.</span>
+        </div>
+        <div class="safety-item">
+          <strong>3. 외부 모니터 분리 자동 복구</strong>
+          <span>모니터가 갑자기 뽑히면 3초(최대 5초) 카운트다운 후 내장 화면을 강제 복구합니다.</span>
+        </div>
+        <div class="safety-item">
+          <strong>4. 최후의 보안 키</strong>
+          <span><code class="inline">Ctrl+Alt+Del</code>은 Windows 보안 키로 항상 작동하며, 앱 종료 시 모든 잠금이 자동 해제됩니다.</span>
+        </div>
+      </div>
+
+      <div class="callout callout-safe">
+        <strong>안전 우선 설계:</strong> 만약 다른 프로그램과 단축키가 충돌해 비상 복구 단축키 등록에 실패하면, OpenClam은 먹통을 막기 위해 <strong>자동 감지와 로컬 입력 잠금을 자동으로 비활성화</strong>한 상태로 안전하게 시작합니다.
+      </div>
+    </section>
+
+    <!-- Config -->
+    <section>
+      <h2><span class="tag">5</span> 트레이 메뉴에서 단축키 &amp; 설정 바꾸기</h2>
+      <p>
+        복잡한 폴더를 찾거나 앱을 껐다 켤 필요 없이, <strong>트레이 아이콘 우클릭 메뉴</strong>에서 클릭만으로 모든 설정을 바로 바꿀 수 있습니다.
+      </p>
+
+      <div class="steps" style="margin-top: 14px;">
+        <div class="step">
+          <span class="step-num">단축키 프리셋</span>
+          <h3>단축키 설정</h3>
+          <p>
+            <strong>왼손 기본</strong>(<code class="inline">Ctrl+Alt+Q/W</code>),
+            <strong>왼손 숫자</strong>(<code class="inline">Ctrl+Alt+1/2</code>),
+            <strong>간편 2키</strong>(<code class="inline">Alt+Q/W</code>),
+            <strong>확장 4키</strong> 중 선택하면 <strong>재시작 없이 즉시 적용</strong>됩니다.
+          </p>
+        </div>
+        <div class="step">
+          <span class="step-num">안전 유예</span>
+          <h3>자동 복구 시간</h3>
+          <p>외부 모니터가 뽑혔을 때 자동 복구까지 기다리는 시간을 <strong>3초 · 4초 · 5초</strong> 중 클릭 한 번으로 고릅니다.</p>
+        </div>
+        <div class="step">
+          <span class="step-num">직접 입력</span>
+          <h3>원하는 키로 커스텀</h3>
+          <p>
+            <strong>단축키 설정 → 설정 파일 열기 (메모장)</strong>을 눌러 수정·저장한 뒤
+            <strong>설정 다시 불러오기</strong>를 누르면 바로 반영됩니다.
+          </p>
+        </div>
+      </div>
+
+      <p style="margin-top: 6px; font-size: 0.92rem; color: var(--muted);">
+        <strong>참고 (메모장으로 직접 수정할 때의 설정 예시):</strong>
+      </p>
+      <div class="code-wrap">
+        <button class="copy-btn" type="button" onclick="copyConfig(this)">복사</button>
+        <pre id="config-sample">auto_detect = true              # 외부 모니터 / RustDesk 자동 감지
+grace_period_secs = 3           # 외부 모니터 분리 시 자동 복구 대기 시간 (3~5초)
+start_keepawake = false         # 실행 시 바로 절전 방지 켜기
+toggle_hotkey = "Ctrl+Alt+Q"    # 화면 끄기/켜기 단축키 (예: "Ctrl+Alt+1", "Alt+Q")
+restore_hotkey = "Ctrl+Alt+W"   # 비상 복구 단축키 (예: "Ctrl+Alt+2", "Alt+W")</pre>
+      </div>
+      <p style="margin-top: 10px; font-size: 0.9rem; color: var(--muted);">
+        ※ 지원 키: <code class="inline">Ctrl</code>, <code class="inline">Alt</code>, <code class="inline">Shift</code>, <code class="inline">Win</code> 조합 + <code class="inline">A~Z</code>, <code class="inline">0~9</code>, <code class="inline">F1~F12</code>. 설정을 잘못 입력해도 기존 설정을 안전하게 유지합니다.
+      </p>
+    </section>
+
+    <!-- Notes -->
+    <section>
+      <h2><span class="tag">6</span> 알아두실 점 &amp; 권한 안내</h2>
+      <ul class="notes-list">
+        <li><strong>종료 방법:</strong> 작업 표시줄 트레이 아이콘 우클릭 → <strong>종료 (Quit)</strong>를 누르면 꺼진 화면과 절전 방지, 입력 잠금이 모두 깨끗하게 원복되며 종료됩니다.</li>
+        <li><strong>관리자 권한 창 주의:</strong> 작업 관리자 등 관리자 권한으로 실행된 창이 맨 앞에 있을 때는 일반 권한으로 실행된 OpenClam의 단축키나 입력 잠금이 일시적으로 제한될 수 있습니다.</li>
+        <li><strong>RustDesk 자동 감지 기준:</strong> RustDesk 프로그램 실행 여부로 감지합니다. 백그라운드에 항상 켜 두는 환경이라면 트레이 메뉴에서 <strong>자동 감지</strong> 체크를 끄고 필요할 때만 원격 보안 모드를 수동으로 켜세요.</li>
+        <li><strong>다른 사람에게 공유할 때:</strong> <code class="inline">openclam.exe</code> 파일과 이 안내서(<code class="inline">OpenClam_Guide.html</code>) 두 파일만 전달하시면 바로 사용 가능합니다.</li>
+      </ul>
+    </section>
+
+    <footer>
+      OpenClam · Lightweight Open-Clamshell &amp; Remote Privacy Utility
+    </footer>
+  </div>
+
+  <script>
+    function copyConfig(btn) {
+      const text = document.getElementById("config-sample").innerText;
+      navigator.clipboard.writeText(text).then(() => {
+        const prev = btn.innerText;
+        btn.innerText = "복사됨!";
+        setTimeout(() => { btn.innerText = prev; }, 1600);
+      });
+    }
+  </script>
+</body>
+</html>

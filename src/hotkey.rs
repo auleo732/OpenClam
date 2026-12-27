@@ -9,13 +9,55 @@ use crate::{
     platform::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN},
 };
 
+/// 트레이 메뉴에서 고를 수 있는 (화면 토글, 비상 복구) 조합.
+pub struct HotkeyPreset {
+    pub label: &'static str,
+    pub toggle: &'static str,
+    pub restore: &'static str,
+}
+
+pub const HOTKEY_PRESETS: [HotkeyPreset; 4] = [
+    HotkeyPreset {
+        label: "왼손 기본 (Ctrl+Alt+Q / W)",
+        toggle: DEFAULT_TOGGLE_HOTKEY,
+        restore: DEFAULT_RESTORE_HOTKEY,
+    },
+    HotkeyPreset {
+        label: "왼손 숫자 (Ctrl+Alt+1 / 2)",
+        toggle: "Ctrl+Alt+1",
+        restore: "Ctrl+Alt+2",
+    },
+    HotkeyPreset {
+        label: "간편 2키 (Alt+Q / W)",
+        toggle: "Alt+Q",
+        restore: "Alt+W",
+    },
+    HotkeyPreset {
+        label: "확장 4키 (Ctrl+Alt+Shift+D / R)",
+        toggle: "Ctrl+Alt+Shift+D",
+        restore: "Ctrl+Alt+Shift+R",
+    },
+];
+
+impl HotkeyPreset {
+    /// 적용 중인 두 단축키가 이 조합과 같은지. 표기 차이는 무시한다.
+    pub fn matches(&self, toggle: Option<&str>, restore: Option<&str>) -> bool {
+        let same = |spec: Option<&str>, expected: &str| {
+            spec.is_some_and(|spec| parse_hotkey(spec) == parse_hotkey(expected))
+        };
+        same(toggle, self.toggle) && same(restore, self.restore)
+    }
+}
+
 pub struct Hotkeys {
     // Drop되면 단축키가 해제되므로 보관
-    _manager: Option<GlobalHotKeyManager>,
+    manager: Option<GlobalHotKeyManager>,
+    registered: Vec<HotKey>,
     restore_id: u32,
     toggle_id: u32,
     can_restore: bool,
     toggle_label: Option<String>,
+    restore_label: Option<String>,
     restore_win: Option<(u32, u32)>,
 }
 
@@ -138,18 +180,25 @@ impl Hotkeys {
     pub fn register(toggle_spec: &str, restore_spec: &str) -> Self {
         let [(toggle, toggle_name), (restore, restore_name)] = resolve(toggle_spec, restore_spec);
 
-        let mut can_restore = false;
+        let mut registered = Vec::new();
+        let mut restore_label = None;
         let mut toggle_label = None;
         let manager = match GlobalHotKeyManager::new() {
             Ok(manager) => {
                 match manager.register(restore) {
-                    Ok(()) => can_restore = true,
+                    Ok(()) => {
+                        registered.push(restore);
+                        restore_label = Some(restore_name);
+                    }
                     Err(e) => {
                         eprintln!("[경고] 비상 복구({restore_name}) 단축키 등록 실패: {e}")
                     }
                 }
                 match manager.register(toggle) {
-                    Ok(()) => toggle_label = Some(toggle_name),
+                    Ok(()) => {
+                        registered.push(toggle);
+                        toggle_label = Some(toggle_name);
+                    }
                     Err(e) => eprintln!("[경고] 화면 토글({toggle_name}) 단축키 등록 실패: {e}"),
                 }
                 Some(manager)
@@ -161,12 +210,31 @@ impl Hotkeys {
         };
 
         Self {
-            _manager: manager,
+            manager,
+            registered,
             restore_id: restore.id(),
             toggle_id: toggle.id(),
-            can_restore,
+            can_restore: restore_label.is_some(),
             toggle_label,
+            restore_label,
             restore_win: to_win_vk(&restore),
+        }
+    }
+
+    /// 기존 단축키를 모두 해제한 뒤 새로 등록한다.
+    pub fn reload(&mut self, toggle_spec: &str, restore_spec: &str) {
+        self.release();
+        *self = Self::register(toggle_spec, restore_spec);
+    }
+
+    /// macOS는 관리자를 Drop해도 단축키가 남으므로 직접 해제한다.
+    fn release(&mut self) {
+        if let Some(manager) = self.manager.take() {
+            for hotkey in self.registered.drain(..) {
+                if let Err(e) = manager.unregister(hotkey) {
+                    eprintln!("[경고] 단축키 해제 실패: {e}");
+                }
+            }
         }
     }
 
@@ -178,6 +246,11 @@ impl Hotkeys {
     /// 등록에 성공한 화면 토글 단축키의 표시 문자열.
     pub fn toggle_label(&self) -> Option<&str> {
         self.toggle_label.as_deref()
+    }
+
+    /// 등록에 성공한 비상 복구 단축키의 표시 문자열.
+    pub fn restore_label(&self) -> Option<&str> {
+        self.restore_label.as_deref()
     }
 
     /// 비상 복구 단축키를 쓸 수 있는지.
@@ -208,6 +281,12 @@ impl Hotkeys {
     }
 }
 
+impl Drop for Hotkeys {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,11 +294,13 @@ mod tests {
     #[test]
     fn maps_only_known_pressed_hotkeys() {
         let keys = Hotkeys {
-            _manager: None,
+            manager: None,
+            registered: Vec::new(),
             restore_id: 1,
             toggle_id: 2,
             can_restore: true,
             toggle_label: None,
+            restore_label: None,
             restore_win: None,
         };
         let pressed = HotKeyState::Pressed;
@@ -230,6 +311,30 @@ mod tests {
         assert_eq!(keys.command_for(2, pressed), Some(Command::ToggleDisplay));
         assert_eq!(keys.command_for(3, pressed), None);
         assert_eq!(keys.command_for(1, HotKeyState::Released), None);
+    }
+
+    #[test]
+    fn presets_are_valid_and_distinct() {
+        for (index, preset) in HOTKEY_PRESETS.iter().enumerate() {
+            let toggle = parse_hotkey(preset.toggle).unwrap();
+            let restore = parse_hotkey(preset.restore).unwrap();
+            assert_ne!(toggle, restore, "{}", preset.label);
+            assert!(to_win_vk(&restore).is_some(), "{}", preset.label);
+
+            let matched: Vec<usize> = (0..HOTKEY_PRESETS.len())
+                .filter(|&i| HOTKEY_PRESETS[i].matches(Some(preset.toggle), Some(preset.restore)))
+                .collect();
+            assert_eq!(matched, [index]);
+        }
+    }
+
+    #[test]
+    fn preset_matching_ignores_notation_and_requires_both() {
+        let preset = &HOTKEY_PRESETS[0];
+        assert!(preset.matches(Some("control+option+q"), Some("Alt+Ctrl+W")));
+        assert!(!preset.matches(Some("Ctrl+Alt+Q"), Some("Ctrl+Alt+2")));
+        assert!(!preset.matches(None, Some("Ctrl+Alt+W")));
+        assert!(!preset.matches(Some("Ctrl+Alt+Q"), None));
     }
 
     #[test]

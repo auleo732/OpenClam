@@ -40,6 +40,13 @@ pub enum Command {
     ToggleDisplay,
     ToggleKeepAwake,
     EmergencyRestore,
+    SelectHotkeyPreset {
+        toggle: &'static str,
+        restore: &'static str,
+    },
+    SetGracePeriod(u64),
+    OpenConfigFile,
+    ReloadConfig,
     Quit,
 }
 
@@ -55,6 +62,8 @@ pub struct AppState {
     pub is_auto_detect: bool,
     pub has_external: bool,
     pub cpu_temp: Option<f32>,
+    /// 외부 모니터 분리 후 화면을 강제 복구하기까지의 유예 초.
+    pub grace_period_secs: u64,
     /// 자동 복구까지 남은 초. 유예 중이 아니면 `None`.
     pub restore_in: Option<u64>,
 }
@@ -72,6 +81,7 @@ impl Default for AppState {
             is_auto_detect: true,
             has_external: false,
             cpu_temp: None,
+            grace_period_secs: MIN_GRACE_SECS,
             restore_in: None,
         }
     }
@@ -99,8 +109,6 @@ pub struct App {
     user_keepawake: bool,
     /// 직전 점검 때의 외부 모니터 유무. 첫 점검 전에는 `None`.
     had_external: Option<bool>,
-    /// 외부 모니터 분리 후 화면을 강제 복구하기까지의 유예 시간.
-    restore_grace: Duration,
     restore_deadline: Option<Instant>,
     /// RustDesk 실행 한 번당 자동 진입도 한 번만 한다(비상 복구 직후 재진입 방지).
     remote_armed: bool,
@@ -120,7 +128,6 @@ impl App {
             power,
             user_keepawake: false,
             had_external: None,
-            restore_grace: Duration::from_secs(MIN_GRACE_SECS),
             restore_deadline: None,
             remote_armed: true,
             remote_seen: false,
@@ -142,19 +149,19 @@ impl App {
         self.platform.configure_emergency_hotkey(modifiers, vk);
     }
 
-    /// 시작 시 저장된 설정을 적용한다.
+    /// 저장된 설정을 적용한다(시작 시, 다시 불러오기).
     pub fn apply_config(&mut self, config: &AppConfig) -> Result<(), String> {
-        self.state.is_auto_detect = config.auto_detect;
-        self.restore_grace = Duration::from_secs(
-            config
-                .grace_period_secs
-                .clamp(MIN_GRACE_SECS, MAX_GRACE_SECS),
-        );
-        if config.start_keepawake {
-            self.set_keepawake(true)?;
-            self.user_keepawake = true;
-        }
+        self.set_auto_detect(config.auto_detect);
+        self.set_grace_period(config.grace_period_secs);
+        let keepawake = config.start_keepawake;
+        self.set_keepawake(keepawake || self.state.mode.forces_keepawake())?;
+        self.user_keepawake = keepawake;
         Ok(())
+    }
+
+    /// 3~5초 범위를 벗어나면 가까운 값으로 맞춘다. 진행 중인 유예에는 영향이 없다.
+    pub fn set_grace_period(&mut self, secs: u64) {
+        self.state.grace_period_secs = secs.clamp(MIN_GRACE_SECS, MAX_GRACE_SECS);
     }
 
     pub fn disable_auto_detect(&mut self) {
@@ -192,10 +199,14 @@ impl App {
     }
 
     pub fn toggle_auto_detect(&mut self) {
-        self.state.is_auto_detect = !self.state.is_auto_detect;
-        if self.state.is_auto_detect {
+        self.set_auto_detect(!self.state.is_auto_detect);
+    }
+
+    pub fn set_auto_detect(&mut self, enabled: bool) {
+        if enabled && !self.state.is_auto_detect {
             self.remote_armed = true;
         }
+        self.state.is_auto_detect = enabled;
     }
 
     pub fn select_mode(&mut self, mode: AppMode) -> Result<(), String> {
@@ -283,7 +294,8 @@ impl App {
         if external || !(in_monitor_mode || self.state.is_display_off) {
             self.restore_deadline = None;
         } else if self.restore_deadline.is_none() && (in_monitor_mode || had_external) {
-            self.restore_deadline = Some(now + self.restore_grace);
+            let grace = Duration::from_secs(self.state.grace_period_secs);
+            self.restore_deadline = Some(now + grace);
         }
 
         let remaining = self
@@ -1043,6 +1055,19 @@ mod tests {
         let state = rig.tick(6000, false, false);
         assert_eq!(state.mode, AppMode::Normal);
         assert!(state.is_keepawake_enabled);
+    }
+
+    #[test]
+    fn grace_period_is_clamped_and_applied() {
+        let mut rig = Rig::new();
+        for (input, expected) in [(0, 3), (3, 3), (5, 5), (60, 5), (4, 4)] {
+            rig.app.set_grace_period(input);
+            assert_eq!(rig.app.state().grace_period_secs, expected);
+        }
+        rig.tick(0, true, false);
+        rig.app.select_mode(AppMode::MonitorMode).unwrap();
+        assert_eq!(rig.tick(1000, false, false).restore_in, Some(4));
+        assert_eq!(rig.tick(5000, false, false).mode, AppMode::Normal);
     }
 
     #[test]

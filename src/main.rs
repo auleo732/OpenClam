@@ -63,25 +63,20 @@ fn run() -> Result<(), String> {
     if let Err(e) = app.apply_config(&settings.config) {
         eprintln!("[경고] {e}");
     }
-    let hotkeys = Hotkeys::register(
+    let mut hotkeys = Hotkeys::register(
         &settings.config.toggle_hotkey,
         &settings.config.restore_hotkey,
     );
-    if !hotkeys.can_restore() {
-        eprintln!("[경고] 비상 복구 단축키를 쓸 수 없어 자동 감지를 끄고 시작합니다.");
-        app.disable_auto_detect();
-    }
-    // 비상 복구 수단이 없으면 입력을 잠그지 않는다.
-    match hotkeys.restore_hotkey_win_vk() {
-        Some((modifiers, vk)) if hotkeys.can_restore() => {
-            app.configure_emergency_hotkey(modifiers, vk);
-        }
-        _ => app.set_input_lock_allowed(false),
-    }
-    let tray = Tray::new(app.state(), notice.as_deref(), hotkeys.toggle_label())?;
+    apply_hotkeys(&mut app, &hotkeys, settings.config.auto_detect);
+    let tray = Tray::new(
+        app.state(),
+        notice.as_deref(),
+        hotkeys.toggle_label(),
+        hotkeys.restore_label(),
+    )?;
     let monitor = SystemMonitor::start()?;
     run_event_loop(|is_tick| {
-        if !process_events(&mut app, &tray, &hotkeys, &mut settings) {
+        if !process_events(&mut app, &tray, &mut hotkeys, &mut settings) {
             return false;
         }
         if is_tick {
@@ -89,17 +84,56 @@ fn run() -> Result<(), String> {
             if let Err(e) = app.tick(&snapshot) {
                 eprintln!("[경고] {e}");
             }
-            tray.sync(app.state());
+            sync_tray(&tray, &app, &hotkeys);
         }
         true
     })
+}
+
+fn sync_tray(tray: &Tray, app: &App, hotkeys: &Hotkeys) {
+    tray.sync(app.state(), hotkeys.toggle_label(), hotkeys.restore_label());
+}
+
+/// 비상 복구 수단이 없으면 자동 감지를 끄고 입력을 잠그지 않는다.
+fn apply_hotkeys(app: &mut App, hotkeys: &Hotkeys, auto_detect: bool) {
+    match hotkeys.restore_hotkey_win_vk() {
+        Some((modifiers, vk)) if hotkeys.can_restore() => {
+            app.configure_emergency_hotkey(modifiers, vk);
+            app.set_input_lock_allowed(true);
+            app.set_auto_detect(auto_detect);
+        }
+        _ => {
+            eprintln!("[경고] 비상 복구 단축키를 쓸 수 없어 자동 감지와 입력 잠금을 끕니다.");
+            app.set_input_lock_allowed(false);
+            app.disable_auto_detect();
+        }
+    }
+}
+
+fn reload_hotkeys(app: &mut App, hotkeys: &mut Hotkeys, config: &AppConfig) {
+    hotkeys.reload(&config.toggle_hotkey, &config.restore_hotkey);
+    apply_hotkeys(app, hotkeys, config.auto_detect);
+}
+
+/// 파일을 읽지 못하면 현재 설정을 그대로 유지한다.
+fn reload_config(
+    app: &mut App,
+    hotkeys: &mut Hotkeys,
+    settings: &mut Settings,
+) -> Result<(), String> {
+    let path = settings.path.as_deref().ok_or("설정 경로가 없습니다.")?;
+    settings.config =
+        AppConfig::load(path).map_err(|e| format!("설정 다시 불러오기 실패: {e}"))?;
+    let applied = app.apply_config(&settings.config);
+    reload_hotkeys(app, hotkeys, &settings.config);
+    applied
 }
 
 /// 대기 중인 이벤트를 모두 처리하고, 계속 실행할지 여부를 반환한다.
 fn process_events(
     app: &mut App,
     tray: &Tray,
-    hotkeys: &Hotkeys,
+    hotkeys: &mut Hotkeys,
     settings: &mut Settings,
 ) -> bool {
     while let Some(command) = hotkeys.poll().or_else(|| tray.poll()) {
@@ -116,12 +150,29 @@ fn process_events(
                 settings.save()
             }),
             Command::EmergencyRestore => app.emergency_restore(),
+            Command::SelectHotkeyPreset { toggle, restore } => {
+                settings.config.toggle_hotkey = toggle.to_string();
+                settings.config.restore_hotkey = restore.to_string();
+                let saved = settings.save();
+                reload_hotkeys(app, hotkeys, &settings.config);
+                saved
+            }
+            Command::SetGracePeriod(secs) => {
+                app.set_grace_period(secs);
+                settings.config.grace_period_secs = app.state().grace_period_secs;
+                settings.save()
+            }
+            Command::OpenConfigFile => match &settings.path {
+                Some(path) => config::open_config_file(path, &settings.config),
+                None => Err("설정 경로가 없습니다.".into()),
+            },
+            Command::ReloadConfig => reload_config(app, hotkeys, settings),
             Command::Quit => return false,
         };
         if let Err(e) = result {
             eprintln!("[경고] {e}");
         }
-        tray.sync(app.state());
+        sync_tray(tray, app, hotkeys);
     }
     true
 }
