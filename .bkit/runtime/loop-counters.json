@@ -1,0 +1,44 @@
+{
+  "fileEditCounts": {
+    "c:\\Dev\\OpenClam\\Cargo.toml": {
+      "count": 1,
+      "ts": 1798409860401
+    },
+    "c:\\Dev\\OpenClam\\.gitignore": {
+      "count": 1,
+      "ts": 1798409860932
+    },
+    "c:\\Dev\\OpenClam\\src\\platform\\mod.rs": {
+      "count": 1,
+      "ts": 1798409863260
+    },
+    "c:\\Dev\\OpenClam\\src\\platform\\windows.rs": {
+      "count": 1,
+      "ts": 1798409868705
+    },
+    "c:\\Dev\\OpenClam\\src\\platform\\macos.rs": {
+      "count": 1,
+      "ts": 1798409870421
+    },
+    "c:\\Dev\\OpenClam\\src\\power.rs": {
+      "count": 1,
+      "ts": 1798409874245
+    },
+    "c:\\Dev\\OpenClam\\src\\app.rs": {
+      "count": 1,
+      "ts": 1798409889488
+    },
+    "c:\\Dev\\OpenClam\\src\\hotkey.rs": {
+      "count": 1,
+      "ts": 1798409896404
+    },
+    "c:\\Dev\\OpenClam\\src\\tray.rs": {
+      "count": 1,
+      "ts": 1798409905759
+    },
+    "c:\\Dev\\OpenClam\\src\\main.rs": {
+      "count": 1,
+      "ts": 1798409912426
+    }
+  }
+}
