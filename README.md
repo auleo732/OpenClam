@@ -28,10 +28,26 @@
 
 | Windows | macOS | 기능 |
 | --- | --- | --- |
-| `Ctrl+Alt+Shift+D` | `Control+Option+Shift+D` | 화면 끄기 / 켜기 |
-| `Ctrl+Alt+Shift+R` | `Control+Option+Shift+R` | **비상 복구**: 모든 가림·잠금·절전 방지를 즉시 해제 |
+| `Ctrl+Alt+Q` | `Control+Option+Q` | 화면 끄기 / 켜기 |
+| `Ctrl+Alt+W` | `Control+Option+W` | **비상 복구**: 모든 가림·잠금·절전 방지를 즉시 해제 |
 
-화면이 이상하면 먼저 `R` 단축키를 누르세요.
+화면이 이상하면 먼저 비상 복구(`W`) 단축키를 누르세요.
+
+### 단축키 바꾸기
+
+앱을 종료하고 [설정 파일](#설정-파일)에서 아래 두 줄을 고친 뒤 다시 실행하세요.
+
+```toml
+toggle_hotkey = "Ctrl+Alt+1"     # 화면 끄기 / 켜기
+restore_hotkey = "Ctrl+Shift+D"  # 비상 복구
+```
+
+- 조합키: `Ctrl`(`Control`), `Alt`(`Option`), `Shift`, `Win`(`Super`, `Cmd`, `Meta`)
+- 키: `A`~`Z`, `0`~`9`, `F1`~`F12`, `Space`, `Esc`(`Escape`), `Tab`, `~`(`Backquote`)
+- `+`로 연결하며 대소문자는 상관없습니다. 조합키가 하나 이상 있어야 합니다.
+- `Shift`만 붙이면(예: `Shift+Q`) 그 글자를 입력할 수 없게 되니 피하세요.
+- 잘못 적었거나 두 단축키가 같으면 기본값을 사용합니다.
+- 다른 프로그램이 이미 쓰는 조합은 등록되지 않을 수 있습니다.
 
 ## 자동 복구 안전장치
 
@@ -51,6 +67,8 @@
 auto_detect = true        # 모니터/RustDesk 자동 감지
 grace_period_secs = 3     # 자동 복구 대기 시간(3~5초)
 start_keepawake = false   # 시작하자마자 절전 방지 켜기
+toggle_hotkey = "Ctrl+Alt+Q"   # 화면 끄기 / 켜기
+restore_hotkey = "Ctrl+Alt+W"  # 비상 복구
 ```
 
 - 메뉴에서 **자동 감지**나 **절전 방지**를 바꾸면 자동 저장됩니다(이때 파일이 처음 만들어집니다).

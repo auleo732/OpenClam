@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 
 pub const MIN_GRACE_SECS: u64 = 3;
 pub const MAX_GRACE_SECS: u64 = 5;
+pub const DEFAULT_TOGGLE_HOTKEY: &str = "Ctrl+Alt+Q";
+pub const DEFAULT_RESTORE_HOTKEY: &str = "Ctrl+Alt+W";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -14,6 +16,8 @@ pub struct AppConfig {
     pub auto_detect: bool,
     pub grace_period_secs: u64,
     pub start_keepawake: bool,
+    pub toggle_hotkey: String,
+    pub restore_hotkey: String,
 }
 
 impl Default for AppConfig {
@@ -22,6 +26,8 @@ impl Default for AppConfig {
             auto_detect: true,
             grace_period_secs: MIN_GRACE_SECS,
             start_keepawake: false,
+            toggle_hotkey: DEFAULT_TOGGLE_HOTKEY.to_string(),
+            restore_hotkey: DEFAULT_RESTORE_HOTKEY.to_string(),
         }
     }
 }
@@ -112,6 +118,8 @@ mod tests {
         assert!(config.auto_detect);
         assert_eq!(config.grace_period_secs, 3);
         assert!(!config.start_keepawake);
+        assert_eq!(config.toggle_hotkey, "Ctrl+Alt+Q");
+        assert_eq!(config.restore_hotkey, "Ctrl+Alt+W");
     }
 
     #[test]
@@ -120,12 +128,16 @@ mod tests {
             auto_detect: false,
             grace_period_secs: 4,
             start_keepawake: true,
+            toggle_hotkey: "Alt+Q".into(),
+            restore_hotkey: "Ctrl+Shift+D".into(),
         };
         let text = toml::to_string(&config).unwrap();
         assert_eq!(toml::from_str::<AppConfig>(&text).unwrap(), config);
 
         let partial: AppConfig = toml::from_str("start_keepawake = true").unwrap();
         assert!(partial.auto_detect && partial.start_keepawake);
+        assert_eq!(partial.toggle_hotkey, DEFAULT_TOGGLE_HOTKEY);
+        assert_eq!(partial.restore_hotkey, DEFAULT_RESTORE_HOTKEY);
     }
 
     #[test]
@@ -160,6 +172,8 @@ mod tests {
             auto_detect: false,
             grace_period_secs: 5,
             start_keepawake: true,
+            toggle_hotkey: "Ctrl+Alt+1".into(),
+            restore_hotkey: "Alt+F2".into(),
         };
         config.save(&dir.file()).unwrap();
         assert_eq!(AppConfig::load_or_default(&dir.file()), config);

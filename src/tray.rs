@@ -19,7 +19,11 @@ pub struct Tray {
 }
 
 impl Tray {
-    pub fn new(state: AppState, notice: Option<&str>) -> Result<Self, String> {
+    pub fn new(
+        state: AppState,
+        notice: Option<&str>,
+        toggle_hotkey: Option<&str>,
+    ) -> Result<Self, String> {
         let status = MenuItem::new(state.status_text(), false, None);
         let modes = [
             (AppMode::MonitorMode, "모니터 모드 (외부 모니터)"),
@@ -28,7 +32,11 @@ impl Tray {
         ]
         .map(|(mode, label)| (mode, CheckMenuItem::new(label, true, false, None)));
         let auto_detect = CheckMenuItem::new("자동 감지 (모니터/RustDesk)", true, true, None);
-        let display = MenuItem::new("화면 끄기 / 켜기", true, None);
+        let display_label = match toggle_hotkey {
+            Some(hotkey) => format!("화면 끄기 / 켜기 ({hotkey})"),
+            None => "화면 끄기 / 켜기".to_string(),
+        };
+        let display = MenuItem::new(display_label, true, None);
         let keepawake = CheckMenuItem::new("절전 방지 (Keep Awake)", true, false, None);
         let quit = MenuItem::new("종료 (Quit)", true, None);
 

@@ -944,6 +944,7 @@ mod tests {
                 auto_detect: false,
                 grace_period_secs: 99,
                 start_keepawake: true,
+                ..AppConfig::default()
             })
             .unwrap();
         let state = rig.app.state();

@@ -63,12 +63,15 @@ fn run() -> Result<(), String> {
     if let Err(e) = app.apply_config(&settings.config) {
         eprintln!("[경고] {e}");
     }
-    let hotkeys = Hotkeys::register();
+    let hotkeys = Hotkeys::register(
+        &settings.config.toggle_hotkey,
+        &settings.config.restore_hotkey,
+    );
     if !hotkeys.can_restore() {
         eprintln!("[경고] 비상 복구 단축키를 쓸 수 없어 자동 감지를 끄고 시작합니다.");
         app.disable_auto_detect();
     }
-    let tray = Tray::new(app.state(), notice.as_deref())?;
+    let tray = Tray::new(app.state(), notice.as_deref(), hotkeys.toggle_label())?;
     let monitor = SystemMonitor::start()?;
     run_event_loop(|is_tick| {
         if !process_events(&mut app, &tray, &hotkeys, &mut settings) {
