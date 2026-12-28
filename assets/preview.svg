@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 420" width="920" height="420" role="img" aria-label="OpenClam System Tray Menu and Hotkey Recorder Preview">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1f29"/>
+      <stop offset="55%" stop-color="#0f3944"/>
+      <stop offset="100%" stop-color="#007c88"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.32"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="920" height="420" rx="18" fill="url(#bg)"/>
+
+  <!-- Header -->
+  <g transform="translate(36, 30)">
+    <circle cx="24" cy="24" r="22" fill="#008996" stroke="#7de2ec" stroke-width="1.5"/>
+    <rect x="13" y="15" width="22" height="13" rx="2" fill="#ffffff"/>
+    <rect x="10" y="31" width="28" height="3" rx="1.5" fill="#ffffff"/>
+    <text x="60" y="22" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="700">OpenClam</text>
+    <text x="60" y="42" fill="#b7e7ec" font-family="Segoe UI, Arial, sans-serif" font-size="13">Open-Clamshell · 24/7 AI Agent · RustDesk Privacy Curtain (~450 KB Native Rust)</text>
+  </g>
+
+  <!-- Left: Tray Menu Mockup -->
+  <g transform="translate(36, 102)" filter="url(#shadow)">
+    <rect width="340" height="284" rx="12" fill="#1e242b" stroke="#36414d" stroke-width="1"/>
+    <text x="18" y="30" fill="#9fb0c0" font-family="Segoe UI, Arial, sans-serif" font-size="12.5">Status: Agent Mode  |  CPU: 48.2°C</text>
+    <line x1="12" y1="42" x2="328" y2="42" stroke="#323c47" stroke-width="1"/>
+
+    <text x="20" y="66" fill="#d8e2ec" font-family="Segoe UI, Arial, sans-serif" font-size="13.5">    Monitor Mode (External / Focus)</text>
+    <rect x="10" y="76" width="320" height="28" rx="6" fill="#008996" fill-opacity="0.28"/>
+    <text x="20" y="95" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="600">✓  Agent Mode (24h Unattended)</text>
+    <text x="20" y="124" fill="#d8e2ec" font-family="Segoe UI, Arial, sans-serif" font-size="13.5">    Remote Privacy Mode (Curtain + Lock)</text>
+    <text x="20" y="152" fill="#9be4ec" font-family="Segoe UI, Arial, sans-serif" font-size="13.5">✓  Auto-Detect (Monitor / RustDesk)</text>
+
+    <line x1="12" y1="166" x2="328" y2="166" stroke="#323c47" stroke-width="1"/>
+    <text x="20" y="190" fill="#d8e2ec" font-family="Segoe UI, Arial, sans-serif" font-size="13.5">    Display Off / On (Ctrl+Alt+Q)</text>
+    <text x="20" y="216" fill="#9be4ec" font-family="Segoe UI, Arial, sans-serif" font-size="13.5">✓  Keep Awake (Block Sleep)</text>
+
+    <line x1="12" y1="229" x2="328" y2="229" stroke="#323c47" stroke-width="1"/>
+    <text x="20" y="251" fill="#d8e2ec" font-family="Segoe UI, Arial, sans-serif" font-size="13.5">    Hotkey Settings ▸   ·   Auto-Restore (3s) ▸</text>
+    <text x="20" y="274" fill="#f29b9b" font-family="Segoe UI, Arial, sans-serif" font-size="13.5">    Quit</text>
+  </g>
+
+  <!-- Right Top: Interactive Hotkey Recorder Popup -->
+  <g transform="translate(412, 102)" filter="url(#shadow)">
+    <rect width="472" height="148" rx="12" fill="#ffffff"/>
+    <rect width="472" height="34" rx="12" fill="#f0f4f8"/>
+    <rect y="22" width="472" height="12" fill="#f0f4f8"/>
+    <text x="16" y="22" fill="#1b2733" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="600">OpenClam - Hotkey Settings</text>
+    <text x="448" y="22" fill="#708090" font-family="Segoe UI, Arial, sans-serif" font-size="13">✕</text>
+
+    <text x="22" y="64" fill="#16202a" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700">Press the key combination for "Display Off / On"</text>
+    <text x="22" y="90" fill="#526475" font-family="Segoe UI, Arial, sans-serif" font-size="12.5">Current: Ctrl+Alt+Q   |   Cancel: Esc</text>
+    <rect x="22" y="106" width="428" height="28" rx="6" fill="#e6f5f7"/>
+    <text x="34" y="124" fill="#006a74" font-family="Segoe UI, Arial, sans-serif" font-size="12">Press Ctrl, Alt, Shift, or Win + any key — saved immediately.</text>
+  </g>
+
+  <!-- Right Bottom: 3 Mode Summary Pills -->
+  <g transform="translate(412, 270)">
+    <rect width="148" height="116" rx="12" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.22"/>
+    <text x="14" y="28" fill="#8be8f0" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700">MONITOR MODE</text>
+    <text x="14" y="52" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="12">Laptop: Dim built-in</text>
+    <text x="14" y="70" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="12">Desktop: Focus main</text>
+    <text x="14" y="96" fill="#c7e6ea" font-family="Segoe UI, Arial, sans-serif" font-size="11">3–5s auto-restore</text>
+
+    <rect x="162" width="148" height="116" rx="12" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.22"/>
+    <text x="176" y="28" fill="#8be8f0" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700">AGENT MODE</text>
+    <text x="176" y="52" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="12">Screen off + Keep</text>
+    <text x="176" y="70" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="12">system awake 24/7</text>
+    <text x="176" y="96" fill="#c7e6ea" font-family="Segoe UI, Arial, sans-serif" font-size="11">Live CPU temp</text>
+
+    <rect x="324" width="148" height="116" rx="12" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.22"/>
+    <text x="338" y="28" fill="#8be8f0" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700">REMOTE PRIVACY</text>
+    <text x="338" y="52" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="12">Black curtain +</text>
+    <text x="338" y="70" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="12">Local input lock</text>
+    <text x="338" y="96" fill="#c7e6ea" font-family="Segoe UI, Arial, sans-serif" font-size="11">RustDesk auto-detect</text>
+  </g>
+</svg>

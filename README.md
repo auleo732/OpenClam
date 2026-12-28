@@ -1,111 +1,116 @@
+<p align="center">
+  <strong>English</strong> | <a href="./README.ko.md">한국어</a>
+</p>
+
 # OpenClam
 
-노트북 **덮개를 연 채로 액정만 끄고** 쓰는 작은 트레이 앱입니다.
-덮개를 열어 두니 열이 잘 빠지고, AI 에이전트를 24시간 돌리거나 원격 접속할 때 화면 노출을 막을 수 있습니다.
+[![Latest Release](https://img.shields.io/github/v/release/auleo732/OpenClam?color=008996&label=Download)](https://github.com/auleo732/OpenClam/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Built with Rust](https://img.shields.io/badge/Built%20with-Rust-orange.svg)](https://www.rust-lang.org/)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS-lightgrey.svg)](#download--run)
 
-## 3가지 모드
+**Keep your laptop lid open for better cooling while turning off only the screen.**  
+OpenClam is an ultra-lightweight (~450 KB zipped, zero-install, no external DLLs) Rust system tray utility built for **open-clamshell setups**, **24/7 unattended AI agent runs**, and **remote desktop privacy (RustDesk)**.
 
-트레이 아이콘(Windows: 오른쪽 아래 / macOS: 상단 메뉴 막대)의 메뉴에서 고릅니다. 켜진 모드를 다시 누르면 기본 상태로 돌아갑니다.
+> **[Download Latest Release (Windows x64 — ~450 KB, No Install)](https://github.com/auleo732/OpenClam/releases/latest)**
 
-| 모드 | 이럴 때 | 하는 일 |
+<p align="center">
+  <img src="./assets/preview.svg" alt="OpenClam Preview" width="100%" />
+</p>
+
+---
+
+## Why OpenClam?
+
+- **Cooler than closed-lid clamshell mode:** Laptops vent heat through the keyboard deck. Keep the lid open and dim/turn off only the screen.
+- **24/7 AI Agent unattended runs:** Prevent OS sleep (`keepawake`) while keeping the display off and monitoring live CPU temperature in the tray menu.
+- **Remote privacy without breaking screen capture:** When **RustDesk** runs, OpenClam blacks out the physical display (`WDA_EXCLUDEFROMCAPTURE` on Windows) and locks local keyboard/mouse input while remote control continues normally.
+- **Zero-config laptop & desktop auto-detection:** Automatically detects whether a built-in laptop panel exists — dual-monitor desktops are never blacked out unexpectedly, and manual Monitor Mode acts as a single-screen focus mode.
+
+---
+
+## 3 Core Modes
+
+Right-click the system tray icon to toggle any mode (click again to return to normal):
+
+| Mode | Best For | What It Does |
 | --- | --- | --- |
-| 모니터 모드 | 외부 모니터로 작업하거나 집중할 때 | 노트북: 노트북 화면을 가리고 마우스를 외부 모니터에 가둡니다. 데스크탑: 보조 모니터를 가리고 마우스를 주 모니터에 가둡니다. |
-| 에이전트 모드 | AI 에이전트를 무인으로 돌릴 때 | 화면을 끄고 컴퓨터가 잠들지 않게 합니다. |
-| 원격 보안 모드 | 원격 접속 중 화면을 숨길 때 | 실제 화면을 검게 가리고 노트북의 키보드·마우스를 잠급니다. 원격 쪽에서는 정상으로 보이고 조작됩니다. |
+| **Monitor Mode** | External monitor / Focus work | **Laptop:** Blacks out the built-in panel & confines cursor to external monitor(s).<br>**Dual-monitor Desktop:** Blacks out secondary monitor(s) & confines cursor to your primary display. |
+| **Agent Mode** | 24/7 AI agents, servers, renders | Turns off the display, blocks system sleep (`keepawake`), and shows live CPU temperature. |
+| **Remote Privacy Mode** | RustDesk / Remote access | Blacks out the physical screen (remote viewers still see the desktop) and locks local keyboard & mouse input. |
 
-**자동 감지**를 켜 두면 다음과 같이 동작합니다.
+### Auto-Detection
+When **Auto-Detect** is enabled:
+- **Laptops:** Connecting an external monitor automatically enters **Monitor Mode**.
+- **Desktops:** Never auto-blacks out screens when multiple monitors are connected, while **RustDesk auto-detection still works**.
+- **RustDesk:** Launching RustDesk automatically enables **Remote Privacy Mode** and restores your previous state when RustDesk closes.
 
-- 노트북에 외부 모니터를 새로 연결하면 모니터 모드가 시작됩니다(데스크탑은 메뉴에서 직접 켭니다).
-- RustDesk가 실행되면 원격 보안 모드가 시작되고, 종료되면 이전 상태로 돌아갑니다.
+---
 
-> RustDesk는 **프로그램 실행 여부**로 감지합니다. 백그라운드에 항상 떠 있다면 접속이 없어도 감지되어 **화면이 가려지고 입력이 잠깁니다.**
+## One-Handed Hotkeys & Built-In Recorder
 
-### 입력 잠금을 푸는 4가지 방법
-
-1. 노트북에서 **비상 복구 단축키**(기본 `Ctrl+Alt+W`, 직접 바꿨다면 그 키)를 누릅니다.
-2. **원격 화면**에서 트레이 메뉴를 열어 원격 보안 모드를 끕니다.
-3. **RustDesk를 종료**합니다(RustDesk가 감지된 상태였던 경우).
-4. **`Ctrl+Alt+Del`** 을 누릅니다(Windows). 이 보안 화면에서는 입력이 잠기지 않으므로 로그아웃하거나 다시 시작할 수 있고, 작업 관리자를 열어 OpenClam을 종료할 수도 있습니다. 보안 화면에서 돌아오기만 하면 잠금은 유지됩니다.
-
-- 비상 복구 단축키를 등록하지 못하면 안전을 위해 입력 잠금 없이 화면만 가립니다.
-- Windows: 관리자 권한으로 실행된 창이 활성화되어 있으면 입력이 막히지 않을 수 있습니다.
-- macOS: **마우스만** 분리하며 **키보드는 잠기지 않습니다.**
-
-메뉴 맨 위에는 현재 모드와 CPU 온도가 표시됩니다(지원하지 않는 기기는 "미지원").
-
-## 단축키
-
-| Windows | macOS | 기능 |
+| Windows | macOS | Action |
 | --- | --- | --- |
-| `Ctrl+Alt+Q` | `Control+Option+Q` | 화면 끄기 / 켜기 |
-| `Ctrl+Alt+W` | `Control+Option+W` | **비상 복구**: 모든 가림·잠금·절전 방지를 즉시 해제 |
+| `Ctrl + Alt + Q` | `Control + Option + Q` | Toggle Display Off / On |
+| `Ctrl + Alt + W` | `Control + Option + W` | **Emergency Restore** — immediately releases curtain, cursor lock, input lock, and sleep block |
 
-화면이 이상하면 먼저 비상 복구(`W`) 단축키를 누르세요.
+### Change Hotkeys Inside the App (No Config Editing Needed)
+Right-click tray icon → **Hotkey Settings**:
+1. Click **Change Display Toggle Key...** or **Change Emergency Restore Key...**
+2. Press any key combination you want (`Ctrl`/`Alt`/`Shift`/`Win` + `A–Z`, `0–9`, `F1–F12`, `Space`, `Tab`, `~`) — applied and saved immediately without restart (`Esc` to cancel).
+3. Click **Reset to Default (`Ctrl+Alt+Q / W`)** anytime.
 
-### 단축키 바꾸기
+---
 
-트레이 아이콘 우클릭 → **단축키 설정**에서 클릭 한 번으로 바꿀 수 있습니다.
+## 4-Layer Safety Net (Never Get Locked Out)
 
-1. **화면 끄기/켜기 키 변경...** 또는 **비상 복구 키 변경...** 클릭
-2. 안내 창이 뜨면 원하는 키 조합을 그대로 누르기 (`Esc`: 취소)
-3. 즉시 적용 및 자동 저장 (앱 재시작 불필요)
-4. 원래대로 되돌리려면 **기본값으로 초기화 (Ctrl+Alt+Q / W)** 클릭
+1. **Emergency Hotkey Bypass:** Even while local keyboard & mouse are locked in Remote Privacy Mode, your emergency hotkey (`Ctrl+Alt+W`) always passes through to unlock everything in 1 second.
+2. **Remote Input Always Allowed:** Injected remote inputs (RustDesk) pass through untouched so you can disable the mode from the remote tray menu.
+3. **3–5s Auto-Restore Grace Period:** If an external monitor is unplugged while hidden/off, OpenClam automatically restores your internal display after 3–5 seconds (configurable in the tray menu).
+4. **OS Kernel Escape:** `Ctrl+Alt+Del` on Windows is never blocked, and quitting OpenClam always restores display, cursor, and input hooks cleanly. If the emergency hotkey fails to register, auto-detect and local input lock are disabled automatically for safety.
 
-> 비개발자용 시각적 사용 안내서는 [OpenClam_Guide.html](./OpenClam_Guide.html)을 브라우저로 열어 확인하세요.
+---
 
-- 지원 조합키: `Ctrl`(`Control`), `Alt`(`Option`), `Shift`, `Win`(`Super`, `Cmd`, `Meta`) — 최소 1개 이상 필요
-- 지원 키: `A`~`Z`, `0`~`9`, `F1`~`F12`, `Space`, `Tab`, `~`
-- 다른 프로그램이 이미 쓰는 조합은 등록되지 않고 기존 단축키가 유지됩니다.
+## Download & Run
 
-## 자동 복구 안전장치
+### Windows (Pre-built Binary — Recommended)
+1. Download **`OpenClam-Windows-x64.zip`** from the **[Latest Release](https://github.com/auleo732/OpenClam/releases/latest)**.
+2. Extract and run `openclam.exe` (no installation, no external DLLs required).
+3. Look for the teal OpenClam icon in the system tray (bottom-right).
+4. For a visual beginner guide (Korean), open `OpenClam_Guide.html` included in the zip.
 
-모니터 모드이거나 화면을 끈 상태에서 외부 모니터가 분리되면, **3초(설정에 따라 최대 5초) 뒤** 노트북 화면이 자동으로 켜집니다.
-그 안에 다시 연결하면 취소됩니다.
+> **About Windows SmartScreen:** Because this is a free, open-source personal build without a paid code-signing certificate, Windows may show *"Windows protected your PC"* on first launch. Click **More info → Run anyway**. All release binaries are built transparently by [GitHub Actions](./.github/workflows/release.yml) directly from this repository's source code.
 
-비상 복구 단축키를 등록하지 못한 경우에는 안전을 위해 자동 감지를 끄고 시작합니다.
+### Build from Source (Windows / macOS)
+Requires [Rust](https://rustup.rs) (Stable):
 
-## 설정 파일
-
-| OS | 위치 |
-| --- | --- |
-| Windows | `%APPDATA%\OpenClam\config.toml` |
-| macOS | `~/Library/Application Support/OpenClam/config.toml` |
-
-```toml
-auto_detect = true        # 모니터/RustDesk 자동 감지
-grace_period_secs = 3     # 자동 복구 대기 시간(3~5초)
-start_keepawake = false   # 시작하자마자 절전 방지 켜기
-toggle_hotkey = "Ctrl+Alt+Q"   # 화면 끄기 / 켜기
-restore_hotkey = "Ctrl+Alt+W"  # 비상 복구
-```
-
-- 메뉴에서 **자동 감지**나 **절전 방지**를 바꾸면 자동 저장됩니다(이때 파일이 처음 만들어집니다).
-- 직접 수정할 때는 앱을 종료한 뒤 고치고 다시 실행하세요.
-- 파일이 없거나 잘못되어 있으면 기본값으로 실행됩니다.
-
-## 실행하기
-
-[Rust](https://rustup.rs) 설치 후, 프로젝트 폴더에서 실행합니다.
-
-```
+```bash
+git clone https://github.com/auleo732/OpenClam.git
+cd OpenClam
 cargo build --release
 ```
 
-- Windows: `target\release\openclam.exe`
-- macOS: `target/release/openclam`
+- **Windows:** `target\release\openclam.exe` (Windows 10 2004+ / Windows 11)
+- **macOS:** `target/release/openclam` (grant **System Settings → Privacy & Security → Accessibility** permission)
 
-종료는 트레이 메뉴의 **종료 (Quit)** 를 누릅니다.
+---
 
-## 권한 안내
+## Configuration File
 
-### Windows
+Settings are saved automatically when changed from the tray menu:
+- **Windows:** `%APPDATA%\OpenClam\config.toml`
+- **macOS:** `~/Library/Application Support/OpenClam/config.toml`
 
-- 일반 권한으로 실행하면 됩니다. Windows 10 2004 이상이 필요합니다(원격 보안 모드).
-- 작업 관리자처럼 **관리자 권한으로 실행된 창** 위에서는 단축키나 마우스 가두기가 동작하지 않을 수 있습니다.
+```toml
+auto_detect = true
+grace_period_secs = 3
+start_keepawake = false
+toggle_hotkey = "Ctrl+Alt+Q"
+restore_hotkey = "Ctrl+Alt+W"
+```
 
-### macOS
+---
 
-- **시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용**에서 OpenClam(터미널에서 실행하면 터미널)을 허용하고 다시 실행하세요.
-- 마우스 가두기는 1초마다 마우스를 되돌리는 방식이라 잠깐 벗어날 수 있습니다.
-- 화면 가리기는 색상(감마) 조정 방식이라 일부 기기나 화면 보정 앱 환경에서는 동작하지 않을 수 있습니다.
-- macOS 버전은 아직 실제 Mac에서 검증되지 않았습니다. 중요한 작업 전에 먼저 시험해 보세요.
+## License
+
+Released under the [MIT License](./LICENSE).
