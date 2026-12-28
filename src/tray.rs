@@ -37,7 +37,7 @@ impl Tray {
     ) -> Result<Self, String> {
         let status = MenuItem::new(state.status_text(), false, None);
         let modes = [
-            (AppMode::MonitorMode, "모니터 모드 (외부 모니터)"),
+            (AppMode::MonitorMode, "모니터 모드 (외부 모니터 / 집중)"),
             (AppMode::AgentMode, "에이전트 모드 (24h 무인 가동)"),
             (AppMode::RemotePrivacyMode, "원격 보안 모드 (커튼)"),
         ]

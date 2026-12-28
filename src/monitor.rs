@@ -133,32 +133,40 @@ pub fn has_external_monitor(monitors: &[MonitorInfo]) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ScreenLayout {
-    pub internal: Rect,
-    pub external: Rect,
+pub struct MonitorLayout {
+    /// 검게 가릴 영역.
+    pub cover: Rect,
+    /// 마우스를 가둘 영역.
+    pub active: Rect,
+    /// 모니터 연결만으로 모니터 모드에 자동 진입해도 되는지(노트북만 해당).
+    pub auto_trigger: bool,
 }
 
-/// 내장/외부 화면 영역을 나눈다. 내장 패널을 식별할 수 없으면 주 모니터를 내장으로 본다.
-pub fn split_layout(monitors: &[MonitorInfo]) -> Option<ScreenLayout> {
+/// 노트북은 내장 패널을, 데스크탑은 보조 모니터를 가린다.
+pub fn plan_monitors(monitors: &[MonitorInfo]) -> Option<MonitorLayout> {
     if !has_external_monitor(monitors) {
         return None;
     }
-    let internal = monitors
+    match monitors.iter().position(|m| m.is_internal) {
+        Some(internal) => plan_laptop(monitors, internal),
+        None => plan_desktop(monitors),
+    }
+}
+
+fn others(monitors: &[MonitorInfo], index: usize) -> impl Iterator<Item = &MonitorInfo> {
+    monitors
         .iter()
-        .position(|m| m.is_internal)
-        .or_else(|| monitors.iter().position(|m| m.is_primary))
-        .unwrap_or(0);
-    let internal_rect = monitors[internal].rect;
-    let externals = || {
-        monitors
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != internal)
-            .map(|(_, m)| m)
-    };
+        .enumerate()
+        .filter(move |(i, _)| *i != index)
+        .map(|(_, m)| m)
+}
+
+fn plan_laptop(monitors: &[MonitorInfo], internal: usize) -> Option<MonitorLayout> {
+    let cover = monitors[internal].rect;
+    let externals = || others(monitors, internal);
     // 외부 모니터가 여러 대면 모두 쓰되, 내장 화면과 겹치면 한 대로 제한한다.
     let all = externals().map(|m| m.rect).reduce(Rect::union)?;
-    let external = if all.intersects(internal_rect) {
+    let active = if all.intersects(cover) {
         externals()
             .find(|m| m.is_primary)
             .or_else(|| externals().next())?
@@ -166,9 +174,33 @@ pub fn split_layout(monitors: &[MonitorInfo]) -> Option<ScreenLayout> {
     } else {
         all
     };
-    Some(ScreenLayout {
-        internal: internal_rect,
-        external,
+    Some(MonitorLayout {
+        cover,
+        active,
+        auto_trigger: true,
+    })
+}
+
+fn plan_desktop(monitors: &[MonitorInfo]) -> Option<MonitorLayout> {
+    let primary = monitors.iter().position(|m| m.is_primary).unwrap_or(0);
+    let active = monitors[primary].rect;
+    // 주 모니터는 어떤 경우에도 가리지 않는다.
+    let secondaries = || {
+        others(monitors, primary)
+            .map(|m| m.rect)
+            .filter(move |rect| !rect.intersects(active))
+    };
+    let all = secondaries().reduce(Rect::union)?;
+    let cover = if all.intersects(active) {
+        secondaries()
+            .max_by_key(|r| i64::from(r.right - r.left) * i64::from(r.bottom - r.top))?
+    } else {
+        all
+    };
+    Some(MonitorLayout {
+        cover,
+        active,
+        auto_trigger: false,
     })
 }
 
@@ -226,23 +258,45 @@ mod tests {
         assert!(!has_external_monitor(&[]));
         assert!(!has_external_monitor(&one));
         assert!(has_external_monitor(&two));
-        assert_eq!(split_layout(&one), None);
+        assert_eq!(plan_monitors(&one), None);
     }
 
     #[test]
     fn layout_uses_internal_panel_even_when_external_is_primary() {
         let internal = monitor(100, false, true);
         let external = monitor(0, true, false);
-        let layout = split_layout(&[external, internal]).unwrap();
-        assert_eq!(layout.internal, internal.rect);
-        assert_eq!(layout.external, external.rect);
+        let layout = plan_monitors(&[external, internal]).unwrap();
+        assert_eq!(layout.cover, internal.rect);
+        assert_eq!(layout.active, external.rect);
+        assert!(layout.auto_trigger);
     }
 
     #[test]
-    fn layout_falls_back_to_primary_as_internal() {
-        let layout = split_layout(&[monitor(0, true, false), monitor(100, false, false)]).unwrap();
-        assert_eq!(layout.internal.left, 0);
-        assert_eq!(layout.external.left, 100);
+    fn desktop_covers_secondary_and_never_auto_triggers() {
+        let primary = monitor(0, true, false);
+        let secondary = monitor(100, false, false);
+        let layout = plan_monitors(&[secondary, primary]).unwrap();
+        assert_eq!(layout.cover, secondary.rect);
+        assert_eq!(layout.active, primary.rect);
+        assert!(!layout.auto_trigger);
+    }
+
+    #[test]
+    fn desktop_never_covers_primary_between_secondaries() {
+        let left = monitor(0, false, false);
+        let primary = monitor(100, true, false);
+        let mut right = monitor(200, false, false);
+        right.rect.right = 500;
+        let layout = plan_monitors(&[left, primary, right]).unwrap();
+        assert_eq!(layout.active, primary.rect);
+        assert_eq!(layout.cover, right.rect);
+        assert!(!layout.cover.intersects(primary.rect));
+    }
+
+    #[test]
+    fn desktop_mirrored_screens_are_not_covered() {
+        let monitors = [monitor(0, true, false), monitor(0, false, false)];
+        assert_eq!(plan_monitors(&monitors), None);
     }
 
     #[test]
@@ -252,7 +306,7 @@ mod tests {
             monitor(100, false, false),
             monitor(200, false, false),
         ];
-        let external = split_layout(&side).unwrap().external;
+        let external = plan_monitors(&side).unwrap().active;
         assert_eq!((external.left, external.right), (100, 300));
 
         let between = [
@@ -260,7 +314,7 @@ mod tests {
             monitor(100, false, true),
             monitor(200, false, false),
         ];
-        let external = split_layout(&between).unwrap().external;
+        let external = plan_monitors(&between).unwrap().active;
         assert_eq!((external.left, external.right), (0, 100));
     }
 

@@ -1,6 +1,6 @@
 [package]
 name = "openclam"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "덮개를 연 채 액정만 끄고 쓰는 초경량 트레이 앱"
 

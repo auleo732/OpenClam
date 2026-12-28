@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use crate::{
     config::{AppConfig, MAX_GRACE_SECS, MIN_GRACE_SECS},
-    monitor::{self, ScreenLayout, SystemSnapshot},
+    monitor::{self, MonitorLayout, SystemSnapshot},
     platform::{MonitorInfo, PlatformController},
     power::PowerControl,
 };
@@ -228,8 +228,8 @@ impl App {
     fn set_mode(&mut self, target: AppMode) -> Result<(), String> {
         let layout = if target == AppMode::MonitorMode {
             Some(
-                monitor::split_layout(&self.platform.connected_monitors())
-                    .ok_or("외부 모니터가 없습니다(화면 복제가 아닌 확장 모드로 연결해 주세요).")?,
+                monitor::plan_monitors(&self.platform.connected_monitors())
+                    .ok_or("보조 모니터가 없습니다(화면 복제가 아닌 확장 모드로 연결해 주세요).")?,
             )
         } else {
             None
@@ -255,7 +255,7 @@ impl App {
         result
     }
 
-    fn apply_mode(&mut self, target: AppMode, layout: Option<ScreenLayout>) -> Result<(), String> {
+    fn apply_mode(&mut self, target: AppMode, layout: Option<MonitorLayout>) -> Result<(), String> {
         if target != AppMode::RemotePrivacyMode {
             self.set_input_lock(false)?;
         }
@@ -356,10 +356,11 @@ impl App {
         snapshot: &SystemSnapshot,
         newly_connected: bool,
     ) -> Result<(), String> {
-        let is_laptop = snapshot.monitors.iter().any(|m| m.is_internal);
+        let auto_trigger =
+            monitor::plan_monitors(&snapshot.monitors).is_some_and(|layout| layout.auto_trigger);
         if self.state.is_auto_detect
             && newly_connected
-            && is_laptop
+            && auto_trigger
             && self.state.mode == AppMode::Normal
             && !self.state.is_display_off
         {
@@ -371,7 +372,7 @@ impl App {
     /// Windows가 임의로 푸는 마우스 가두기와 가림막 순서를 다시 적용한다.
     fn refresh_mode(&mut self, snapshot: &SystemSnapshot) -> Result<(), String> {
         match self.state.mode {
-            AppMode::MonitorMode => match monitor::split_layout(&snapshot.monitors) {
+            AppMode::MonitorMode => match monitor::plan_monitors(&snapshot.monitors) {
                 Some(layout) => self.apply_layout(layout),
                 None => Ok(()),
             },
@@ -457,10 +458,10 @@ impl App {
         Ok(())
     }
 
-    fn apply_layout(&mut self, layout: ScreenLayout) -> Result<(), String> {
-        self.platform.confine_cursor(Some(layout.external))?;
+    fn apply_layout(&mut self, layout: MonitorLayout) -> Result<(), String> {
+        self.platform.confine_cursor(Some(layout.active))?;
         self.state.is_cursor_confined = true;
-        self.platform.cover_screen(Some(layout.internal))?;
+        self.platform.cover_screen(Some(layout.cover))?;
         self.state.is_internal_covered = true;
         Ok(())
     }
@@ -532,6 +533,11 @@ mod tests {
         },
         is_primary: false,
         is_internal: false,
+    };
+
+    const DESKTOP_PRIMARY: MonitorInfo = MonitorInfo {
+        is_internal: false,
+        ..INTERNAL
     };
 
     #[derive(Default)]
@@ -639,6 +645,24 @@ mod tests {
             if external {
                 monitors.push(EXTERNAL);
             }
+            self.tick_with(millis, monitors, rustdesk_running)
+        }
+
+        /// 내장 패널이 없는 데스크탑의 점검.
+        fn tick_desktop(&mut self, millis: u64, dual: bool, rustdesk_running: bool) -> AppState {
+            let mut monitors = vec![DESKTOP_PRIMARY];
+            if dual {
+                monitors.push(EXTERNAL);
+            }
+            self.tick_with(millis, monitors, rustdesk_running)
+        }
+
+        fn tick_with(
+            &mut self,
+            millis: u64,
+            monitors: Vec<MonitorInfo>,
+            rustdesk_running: bool,
+        ) -> AppState {
             self.platform.0.borrow_mut().monitors = monitors.clone();
             let _ = self.app.tick(&SystemSnapshot {
                 taken_at: self.start + Duration::from_millis(millis),
@@ -905,6 +929,41 @@ mod tests {
         rig.app.toggle_auto_detect();
         rig.tick(0, false, false);
         assert_eq!(rig.tick(1000, true, false).mode, AppMode::Normal);
+    }
+
+    #[test]
+    fn desktop_plugging_in_does_not_start_monitor_mode() {
+        let mut rig = Rig::new();
+        assert!(rig.app.state().is_auto_detect);
+        rig.tick_desktop(0, false, false);
+        let state = rig.tick_desktop(1000, true, false);
+        assert_eq!(state.mode, AppMode::Normal);
+        assert!(!state.is_cursor_confined && !state.is_internal_covered);
+    }
+
+    #[test]
+    fn desktop_rustdesk_still_starts_remote_mode() {
+        let mut rig = Rig::new();
+        rig.tick_desktop(0, true, false);
+        let state = rig.tick_desktop(1000, true, true);
+        assert_eq!(state.mode, AppMode::RemotePrivacyMode);
+        assert!(state.is_curtain_on);
+    }
+
+    #[test]
+    fn desktop_manual_monitor_mode_covers_secondary() {
+        let mut rig = Rig::new();
+        rig.tick_desktop(0, true, false);
+        rig.app.select_mode(AppMode::MonitorMode).unwrap();
+        assert_eq!(
+            rig.platform.0.borrow().confined_to,
+            Some(DESKTOP_PRIMARY.rect)
+        );
+        assert_eq!(rig.platform.0.borrow().covered, Some(EXTERNAL.rect));
+        rig.app.select_mode(AppMode::MonitorMode).unwrap();
+        let state = rig.app.state();
+        assert_eq!(state.mode, AppMode::Normal);
+        assert!(!state.is_cursor_confined && !state.is_internal_covered);
     }
 
     #[test]
