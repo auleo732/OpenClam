@@ -33,29 +33,9 @@ jobs:
           name: OpenClam-Windows-x64
           path: OpenClam-Windows-x64.zip
 
-  build-macos:
-    name: Build macOS (arm64)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build release
-        run: cargo build --release
-      - name: Package tar.gz
-        run: |
-          mkdir -p dist/OpenClam-macOS-arm64
-          cp target/release/openclam dist/OpenClam-macOS-arm64/
-          cp OpenClam_Guide.html dist/OpenClam-macOS-arm64/
-          cp README.md dist/OpenClam-macOS-arm64/
-          tar -czf OpenClam-macOS-arm64.tar.gz -C dist/OpenClam-macOS-arm64 .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OpenClam-macOS-arm64
-          path: OpenClam-macOS-arm64.tar.gz
-
   publish-release:
     name: Publish GitHub Release
-    needs: [build-windows, build-macos]
+    needs: [build-windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -68,4 +48,3 @@ jobs:
           generate_release_notes: true
           files: |
             artifacts/OpenClam-Windows-x64/OpenClam-Windows-x64.zip
-            artifacts/OpenClam-macOS-arm64/OpenClam-macOS-arm64.tar.gz
